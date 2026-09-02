@@ -1,0 +1,116 @@
+# 內壇樂捐表 — 模板鎖定辨識（地端）
+
+靈鷲山水陸空大法會「內壇樂捐表」專用的地端表單辨識。
+**只服務這一種表**：空白表校準一次產生模板，之後所有同型表單對位到同一座標系。
+對不上模板結構的影像一律拒收，不做通用 OCR 猜測。
+
+## 執行環境
+
+在 Apple Silicon（本機 M5 Max / 36GB / macOS 26.6）實測可跑。
+
+- 模型：[`ATH-MaaS/OvisOCR2`](https://huggingface.co/ATH-MaaS/OvisOCR2)，0.9B（Qwen3.5-0.8B 底），權重 1.7GB
+- **官方建議的 `vLLM + gdn_prefill_backend="triton"` 是 CUDA 路線，macOS 不可用**，本專案改走 `transformers` + MPS
+- torch 2.13 / transformers 5.16（原生支援 `Qwen3_5ForConditionalGeneration`）
+- 模型載入 0.6s，單張 24–30s（每欄 3 個前處理變體，失敗欄位再升級重試）
+
+```bash
+uv venv --python 3.12 .venv && source .venv/bin/activate
+uv pip install torch torchvision transformers accelerate pillow opencv-python numpy huggingface_hub opencc-python-reimplemented
+python -c "from huggingface_hub import snapshot_download; snapshot_download('ATH-MaaS/OvisOCR2', local_dir='models/OvisOCR2')"
+```
+
+## 用法
+
+```bash
+source .venv/bin/activate
+PYTHONPATH=src python src/calibrate.py          # 空白表校準（改 ROI 後才需重跑）
+PYTHONPATH=src python src/run.py                # 辨識 待識別資料/*.png → out/result.json
+PYTHONPATH=src python src/review.py             # → out/review.html 人工覆核頁
+PYTHONPATH=src python src/compare.py            # → out/compare/*.png 比較圖
+PYTHONPATH=src python tests/score.py            # 對地面真值計分（需自備 tests/gt.json）
+```
+
+## 為什麼這樣設計
+
+通用 OCR 對這種表最大的問題是「錯了看不出來」。本專案把辨識拆成
+**對位 → 欄位裁切 → 受約束辨識 → 多重驗證**，每一關都能獨立否決結果。
+
+**1. 用印刷表格線對位，不用特徵點匹配**
+表格外框與列線是這張表最穩定的結構。以「表左/表右」定 x 軸、「表上緣→金額列下緣」
+定 y 軸，並用長寬比預測列線位置後做最小平方擬合。三張測試圖 `table_w` 與 `y_unit`
+完全一致，僅 y 偏移不同。對位前先用長橫線的主導角度自動糾偏，可容忍 **±12° 傾斜**。
+
+**2. 每個欄位有型別，型別決定合法字集**
+`cjk_num`（金額大寫）**不接受阿拉伯數字** —— 這條規則直接擋掉模型把印刷刪節線
+吐成 `1` 而污染金額的錯誤。`roc_id` 走身分證檢查碼驗證。打勾用影像密度判定，不進 OCR。
+
+**3. 三個獨立訊號互相制衡**
+
+| 訊號 | 抓什麼 | 實例 |
+|---|---|---|
+| 三變體共識 | 模型不穩定 | img3 民國年 7 個變體只 1 個讀對 → 信心 0.14 |
+| 連通元件字數 | 模型漏字／多字 | img1「22」被讀成「2」，字數測得 2 → 逐字切開重讀，救回 22 |
+| 跨區域交叉校驗 | 單一區域誤判 | 同組人名在內壇/外壇各出現一次，單區誤判可由逐字投票救回 |
+
+**4. 不確定就說不確定**
+跨區投票勝出字元同意度低於 0.65 視同僵持，標記待覆核而非硬選。
+影像被裁切導致欄位未入鏡時回報 `out_of_frame`，不拿殘缺條帶硬 OCR。
+
+## 實測結果
+
+以 3 張實際填寫的表單驗證（表單含個資，未隨版本庫發布）：
+
+**69 欄位 / 68 正確（98.6%）／靜默錯誤 0。**
+
+唯一一筆錯誤是某個手寫人名的姓氏誤判，系統以
+`兩區讀法僵持 6:5` 標記待人工確認 —— 錯誤有被攔下，沒有靜默混入資料。
+日期與金額（各 3/3 全對）是這張表的兩個關鍵欄位，兩者皆有多重驗證把關。
+
+評估口徑以【靜默錯誤】為主：答錯又沒被旗標攔下的數量。
+`tests/score.py` 在靜默錯誤 > 0 時以非零碼結束，可直接掛 CI。
+
+> 驗證用的 `tests/gt.json`（人工判讀真值）含真實姓名與身分證字號，
+> 未納入版本庫。要跑 `tests/score.py` 需自行依該格式建立真值檔。
+
+## 比較圖
+
+`out/compare/` 下四張 PNG：
+
+- `00_總覽.png` — 三張表的關鍵欄位並排，含整體正確率長條（綠=正確、黃=錯誤但已標記、紅=靜默錯誤）
+- 每張表各一張 — 上半為原件並依狀態上色框出各欄位（綠通過／藍跨區調解／紅需覆核／橙未入鏡／灰空白），
+  下半逐欄列出「手寫原件 → 辨識值 → 人工真值 → 判定」
+
+錯誤在兩個地方同時可見：表格列標紅，且原件上對應的框也是紅色。
+
+## 已知限制
+
+- **只認這一種表。** 換版本、換表種都要重新校準模板（改 `src/calibrate.py` 的 `PX` 後重跑）。
+- **測試影像是表單上半部的截圖**，`姓名/身分證字號` 列在 8.56.59 未入鏡；完整紙本掃描
+  可涵蓋更多欄位，但下半部欄位的 ROI **尚未以完整表單校準過**。
+- **寫在設計欄位外的邊緣加註無法保證擷取。** 8.57.16 有 5 組手寫編號散落表頭，
+  系統擷取 4 組，第 5 組緊貼法會 logo 邊界，放大 3 倍仍讀不出（已標記 `partial_len_mismatch`）。
+- 模型原生輸出簡體字，已用 OpenCC `s2twp` 轉正體；罕用字轉換有殘留風險。
+- 手寫人名仍是最弱環節。交叉校驗只在人名出現兩次時有效（內壇+外壇皆填寫）。
+
+## 專案結構
+
+```
+template/neitan_v1.json   模板：22 欄位的正規化 ROI + 型別 + 值域
+src/calibrate.py          空白表校準 → 產生模板
+src/align.py              糾偏 + 表格線對位 + 不符即拒收
+src/fields.py             欄位型別解析、驗證、打勾偵測、連通元件字數
+src/engine.py             OvisOCR2 推論（MPS、重複輸出截斷、多變體、逐字辨識）
+src/run.py                主流程：共識投票、約束重試、交叉校驗
+src/review.py             人工覆核頁（HTML）
+src/compare.py            比較圖：原件框選 + 手寫/辨識/真值/判定 逐欄對照（PNG）
+tests/gt.json             人工判讀地面真值（含個資，未納入版本庫）
+tests/score.py            計分（靜默錯誤 >0 則 exit 1）
+```
+
+## 換新表單怎麼做
+
+1. 拿一張**空白表**掃描，放進 `待識別資料/`
+2. 量出表格外框與列線像素座標，填進 `src/calibrate.py` 的 `AX0/AX1/AY0/AY1`
+3. 用 `src/roi_probe.py` 反覆裁切目視校準各欄位框，填進 `PX`
+4. 在 `FIELDS` 指定每欄的型別、值域、字數
+5. `python src/calibrate.py` 產生新模板
