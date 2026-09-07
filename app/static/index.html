@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>內壇樂捐表辨識</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/recognize">
+    <span class="logo">表</span>
+    <span class="brand-text"><b>內壇樂捐表辨識</b><span id="profile-badge" class="badge">載入中</span></span>
+  </a>
+  <nav id="nav">
+    <a href="#/recognize" data-view="recognize">辨識</a>
+    <a href="#/review" data-view="review">覆核<span id="nav-review-count" class="count" hidden></span></a>
+    <a href="#/export" data-view="export">匯出</a>
+    <a href="#/eval" data-view="eval">評測</a>
+    <a href="#/settings" data-view="settings">設定</a>
+  </nav>
+  <div id="engine-dots" class="dots"></div>
+</header>
+<main id="view"><div class="loading">載入中…</div></main>
+<div id="toast" class="toast" hidden></div>
+<div id="lightbox" class="lightbox" hidden>
+  <div class="lb-inner"><div class="lb-title"></div><img alt=""><div class="lb-hint">按 Esc 或點擊背景關閉</div></div>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

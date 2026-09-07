@@ -36,6 +36,7 @@ PX = {
 }
 
 # 欄位語意：型別決定 prompt、約束與後處理
+# pii: "never" = 永不辨識/儲存（僅用於遮蔽定位）；"name" = 姓名類，雲端「強化隱私」模式下先遮蔽再外送
 FIELDS = {
  "date_year":  dict(type="digits", label="日期-民國年", max_new=8, range=[100,199], glyphs=3),
  "date_month": dict(type="digits", label="日期-月",    max_new=6, range=[1,12]),
@@ -48,17 +49,18 @@ FIELDS = {
  "chk_15":     dict(type="checkbox", label="15.如意功德主"),
  "chk_other":  dict(type="checkbox", label="其它"),
  "other_txt":  dict(type="freetext", label="其它-內容", max_new=24, optional=True),
- "name1":      dict(type="person",  label="功德主姓名1", max_new=16, strip_prefix="1."),
- "name2":      dict(type="person",  label="功德主姓名2", max_new=16, strip_prefix="2."),
+ "name1":      dict(type="person",  label="功德主姓名1", max_new=16, strip_prefix="1.", pii="name"),
+ "name2":      dict(type="person",  label="功德主姓名2", max_new=16, strip_prefix="2.", pii="name"),
  "yankou":     dict(type="digits",  label="外壇-燄口齋堂數", max_new=6, range=[1,99], optional=True),
- "waitan":     dict(type="person",  label="外壇-功德主", max_new=24, optional=True),
+ "waitan":     dict(type="person",  label="外壇-功德主", max_new=24, optional=True, pii="name"),
  "amt_wan":    dict(type="cjk_num", label="金額-萬位", max_new=10),
  "amt_qian":   dict(type="cjk_num", label="金額-仟位", max_new=8),
  "amt_bai":    dict(type="cjk_num", label="金額-佰位", max_new=8),
  "amt_shi":    dict(type="cjk_num", label="金額-拾位", max_new=8),
  "amt_yuan":   dict(type="cjk_num", label="金額-元位", max_new=8),
- "donor_name": dict(type="person",  label="捐款人姓名", max_new=16),
- "id_no":      dict(type="roc_id",  label="身分證字號", max_new=20),
+ "donor_name": dict(type="person",  label="捐款人姓名", max_new=16, pii="name"),
+ # pii="never"：依信服部需求「身分證字號不辨識、不儲存」——只保留 ROI 供遮蔽定位，任何引擎都不讀取
+ "id_no":      dict(type="roc_id",  label="身分證字號", max_new=20, pii="never"),
 }
 
 def main():

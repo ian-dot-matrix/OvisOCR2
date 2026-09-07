@@ -1,0 +1,391 @@
+# -*- coding: utf-8 -*-
+"""HTTP 層：FastAPI。所有辨識與檔案都在這台機器；雲端引擎只外送遮蔽後的欄位區域影像。"""
+import io, os, sys, json, time, shutil, argparse, threading, webbrowser
+from pathlib import Path
+from typing import List, Optional
+import cv2
+from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Request, Body
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, HTMLResponse
+from fastapi.staticfiles import StaticFiles
+
+import subprocess, platform
+from .config import Settings, DATA, ROOT, PROFILES
+from . import formtpl, imaging, scoring, export
+from .store import Store, now_iso
+from .runner import Runner, ENGINE_INFO
+from .engines.local_engine import LocalEngine
+from .engines.cloud_engine import CloudEngine, CloudError
+
+VERSION = '0.9.0-dev'
+STATIC = Path(__file__).parent / 'static'
+
+app = FastAPI(title='內壇樂捐表辨識', version=VERSION, docs_url=None, redoc_url=None)
+
+@app.middleware('http')
+async def no_cache(request: Request, call_next):
+    resp = await call_next(request)
+    if request.url.path.startswith(('/static', '/api')) or request.url.path == '/':
+        resp.headers['Cache-Control'] = 'no-cache'
+    return resp
+S: Settings = None; STORE: Store = None; TPLS = []; LOCAL: LocalEngine = None; CLOUD: CloudEngine = None; RUNNER: Runner = None
+
+
+def init(profile=None):
+    global S, STORE, TPLS, LOCAL, CLOUD, RUNNER
+    S = Settings(profile)
+    STORE = Store()
+    TPLS = formtpl.load_all()
+    LOCAL, CLOUD = LocalEngine(), CloudEngine(S)
+    RUNNER = Runner(STORE, S, TPLS, LOCAL, CLOUD)
+    n = STORE.cleanup(int(S.get('retention_days')))
+    if n: print(f'[retention] 已刪除 {n} 個超過 {S.get("retention_days")} 天的批次')
+    if S.profile in ('local', 'both') and LOCAL.installed:
+        LOCAL.warmup_async()
+    return app
+
+
+def engines_allowed():
+    allowed = {'local': ['local'], 'cloud': ['cloud'], 'both': ['local', 'cloud', 'hybrid']}[S.profile]
+    out = []
+    for e in allowed:
+        info = dict(id=e, **ENGINE_INFO[e])
+        if e == 'local':   info.update(available=LOCAL.installed, reason=LOCAL.why_unavailable(), state=LOCAL.state)
+        elif e == 'cloud': info.update(available=CLOUD.installed, reason=CLOUD.why_unavailable(), model=S.get('cloud_model'))
+        else:              info.update(available=LOCAL.installed and CLOUD.installed,
+                                       reason=LOCAL.why_unavailable() or CLOUD.why_unavailable(), state=LOCAL.state, model=S.get('cloud_model'))
+        out.append(info)
+    return out
+
+
+# ── 靜態 / 狀態 ─────────────────────────────────────────────
+@app.get('/', response_class=HTMLResponse)
+def index():
+    return (STATIC / 'index.html').read_text('utf-8')
+
+@app.get('/api/status')
+def status():
+    jobs = STORE.list_jobs()
+    return dict(version=VERSION, profile=S.profile,
+                profile_label={'local': '地端版', 'cloud': '雲端版', 'both': '評測版（地端＋雲端）'}[S.profile],
+                engines=engines_allowed(), local=LOCAL.public(), cloud=CLOUD.public(), settings=S.public(),
+                templates=[dict(id=t.id, name=t.name, version=t.version) for t in TPLS],
+                running={k: v for k, v in RUNNER.current.items()},
+                counts=dict(jobs=len(jobs), records=sum(len(j['records']) for j in jobs),
+                            need_review=sum(j['totals'].get('needs_review', 0) for j in jobs)),
+                disk_bytes=STORE.disk_usage(), data_dir=str(DATA), now=now_iso())
+
+@app.get('/api/templates')
+def templates():
+    return [t.public() for t in TPLS]
+
+@app.get('/api/settings')
+def get_settings():
+    return S.public()
+
+@app.put('/api/settings')
+def put_settings(patch: dict = Body(...)):
+    S.update(patch)
+    return S.public()
+
+# ── 雲端帳戶 ───────────────────────────────────────────────
+@app.get('/api/cloud/key')
+def cloud_key():
+    try: return dict(ok=True, **CLOUD.check_key())
+    except CloudError as e: return dict(ok=False, error=str(e), kind=e.kind)
+    except Exception as e: return dict(ok=False, error=f'{type(e).__name__}: {e}', kind='error')
+
+@app.get('/api/cloud/models')
+def cloud_models():
+    try: return CLOUD.list_models()
+    except Exception as e: raise HTTPException(502, f'無法取得模型清單：{e}')
+
+# ── 批次 ───────────────────────────────────────────────────
+def _check_engine(engine):
+    allowed = {e['id']: e for e in engines_allowed()}
+    if engine not in allowed: raise HTTPException(400, f'此版本（{S.profile}）不提供引擎 {engine}')
+    if not allowed[engine]['available']: raise HTTPException(400, allowed[engine]['reason'] or '引擎不可用')
+
+SUPPORTED_EXT = {'.png', '.jpg', '.jpeg', '.pdf', '.heic', '.heif', '.webp', '.tif', '.tiff', '.bmp'}
+
+def _stage(job, items):
+    """items: [(檔名, bytes)]。影像原檔直接複製到 staged/（快），PDF 逐頁轉成 PNG；每頁一筆紀錄。
+       staged/ 內是未遮蔽的暫存原檔，處理完該筆即刪除；啟動時也會整批清掉。"""
+    staged = STORE.job_dir(job['id']) / 'staged'; staged.mkdir(parents=True, exist_ok=True)
+    skipped = []
+    for filename, data in items:
+        ext = os.path.splitext(filename)[1].lower()
+        if ext not in SUPPORTED_EXT: skipped.append(f'{filename}: 不支援的格式'); continue
+        try:
+            if ext == '.pdf':
+                pages = imaging.decode_upload(filename, data)
+                for page_name, img in pages:
+                    rid = f'r{len(job["records"]) + 1:04d}'
+                    cv2.imwrite(str(STORE.staged_path(job['id'], rid, 'png')), img)
+                    STORE.save_rec(dict(job_id=job['id'], rec_id=rid, file=page_name, staged=f'{rid}.png', status='queued', created_at=now_iso()))
+                    job['records'].append(rid)
+            else:
+                rid = f'r{len(job["records"]) + 1:04d}'
+                STORE.staged_path(job['id'], rid, ext).write_bytes(data)
+                STORE.save_rec(dict(job_id=job['id'], rec_id=rid, file=filename, staged=f'{rid}{ext}', status='queued', created_at=now_iso()))
+                job['records'].append(rid)
+        except Exception as e:
+            skipped.append(f'{filename}: {e}')
+    job['progress']['total'] = len(job['records']); job['skipped'] = skipped
+
+def _new_job(engine, privacy, passes, blind, name, **extra):
+    _check_engine(engine)
+    if privacy not in ('standard', 'strict'): privacy = 'standard'
+    if engine == 'hybrid': privacy = 'strict'
+    return STORE.new_job(engine=engine, privacy=privacy, passes=max(1, min(3, int(passes))), blind=bool(blind),
+                         name=(name or '').strip() or f'{ENGINE_INFO[engine]["short"]} {time.strftime("%m/%d %H:%M")}',
+                         model=S.get('cloud_model') if engine != 'local' else 'OvisOCR2', **extra)
+
+def _finish_create(job):
+    if not job['records']:
+        STORE.delete_job(job['id']); raise HTTPException(400, '沒有可處理的影像。' + ' '.join(job.get('skipped') or []))
+    STORE.save_job(job); RUNNER.submit(job)
+    return job
+
+@app.post('/api/jobs')
+async def create_job(files: List[UploadFile] = File(...), engine: str = Form('local'), privacy: str = Form('standard'),
+                     passes: int = Form(2), blind: bool = Form(False), name: str = Form('')):
+    job = _new_job(engine, privacy, passes, blind, name, source='upload')
+    items = [(up.filename, await up.read()) for up in files]
+    _stage(job, items)
+    return _finish_create(job)
+
+# ── 本機資料夾當輸入 ────────────────────────────────────────
+def _list_folder(path: str, recursive: bool):
+    p = Path(os.path.expanduser(path or '')).resolve()
+    if not p.is_dir(): raise HTTPException(400, f'不是資料夾：{p}')
+    it = p.rglob('*') if recursive else p.glob('*')
+    files, other = [], 0
+    for f in sorted(it):
+        if not f.is_file() or f.name.startswith('.'): continue
+        if f.suffix.lower() in SUPPORTED_EXT: files.append(f)
+        else: other += 1
+    return p, files, other
+
+@app.get('/api/folder')
+def folder_info(path: str = '', recursive: bool = True):
+    p, files, other = _list_folder(path, recursive)
+    by = {}
+    for f in files: by[f.suffix.lower()] = by.get(f.suffix.lower(), 0) + 1
+    return dict(path=str(p), count=len(files), by_type=by, other=other, bytes=sum(f.stat().st_size for f in files),
+                sample=[str(f.relative_to(p)) for f in files[:8]])
+
+@app.post('/api/browse')
+def browse_folder(body: dict = Body(default={})):
+    """開啟原生資料夾選取對話框（伺服器與使用者在同一台 Mac 時可用）。"""
+    if platform.system() != 'Darwin':
+        raise HTTPException(501, '原生資料夾對話框目前只支援 macOS；請直接貼上資料夾路徑')
+    start = body.get('start') or str(Path.home())
+    script = f'POSIX path of (choose folder with prompt "選擇含掃描檔的資料夾" default location POSIX file "{start}")'
+    try:
+        r = subprocess.run(['osascript', '-e', script], capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        return dict(cancelled=True)
+    if r.returncode != 0:
+        if 'canceled' in (r.stderr or '').lower() or '-128' in (r.stderr or ''): return dict(cancelled=True)
+        raise HTTPException(500, f'無法開啟對話框：{r.stderr.strip()[:200]}')
+    return dict(path=r.stdout.strip().rstrip('/'))
+
+@app.post('/api/jobs/from-folder')
+def create_job_from_folder(body: dict = Body(...)):
+    p, files, other = _list_folder(body.get('path', ''), bool(body.get('recursive', True)))
+    if not files: raise HTTPException(400, f'資料夾內沒有支援的影像／PDF：{p}')
+    job = _new_job(body.get('engine', 'local'), body.get('privacy', 'standard'), body.get('passes', 2), body.get('blind', False),
+                   body.get('name') or p.name, source='folder', folder=str(p))
+    _stage(job, [(str(f.relative_to(p)), f.read_bytes()) for f in files])
+    return _finish_create(job)
+
+@app.post('/api/jobs/{jid}/rerun')
+def rerun_job(jid: str, body: dict = Body(...)):
+    src = STORE.get_job(jid)
+    if not src: raise HTTPException(404)
+    engine = body.get('engine', src['engine']); _check_engine(engine)
+    privacy = body.get('privacy', src.get('privacy', 'standard'))
+    if engine == 'hybrid': privacy = 'strict'
+    job = STORE.new_job(engine=engine, privacy=privacy, passes=int(body.get('passes', src.get('passes', 2))), blind=bool(body.get('blind', False)),
+                        name=(body.get('name') or f'{src.get("name")} → {ENGINE_INFO[engine]["short"]}'),
+                        model=S.get('cloud_model') if engine != 'local' else 'OvisOCR2', rerun_of=jid)
+    staged = STORE.job_dir(job['id']) / 'staged'; staged.mkdir(parents=True, exist_ok=True)
+    for r in STORE.list_recs(jid):
+        if r.get('status') != 'OK': continue
+        rid = f'r{len(job["records"]) + 1:04d}'
+        shutil.copy(STORE.rec_dir(jid, r['rec_id']) / 'image.png', STORE.staged_path(job['id'], rid, 'png'))
+        STORE.save_rec(dict(job_id=job['id'], rec_id=rid, file=r['file'], staged=f'{rid}.png', status='queued', created_at=now_iso()))
+        job['records'].append(rid)
+    job['progress']['total'] = len(job['records'])
+    if not job['records']:
+        STORE.delete_job(job['id']); raise HTTPException(400, '來源批次沒有可重跑的成功紀錄')
+    STORE.save_job(job); RUNNER.submit(job)
+    return job
+
+@app.get('/api/jobs')
+def list_jobs():
+    out = []
+    for j in STORE.list_jobs():
+        d = dict(j); d['queue_position'] = RUNNER.queue_position(j['id']); out.append(d)
+    return out
+
+@app.get('/api/jobs/{jid}')
+def get_job(jid: str, records: bool = True):
+    j = STORE.get_job(jid)
+    if not j: raise HTTPException(404)
+    d = dict(j); d['queue_position'] = RUNNER.queue_position(jid)
+    if records:
+        d['records_detail'] = [_rec_summary(r) for r in STORE.list_recs(jid)]
+    return d
+
+def _rec_summary(r):
+    e = export.effective(r) if r.get('status') == 'OK' else None
+    return dict(rec_id=r['rec_id'], file=r['file'], status=r.get('status'), reason=r.get('reason'), elapsed_s=r.get('elapsed_s'),
+                needs_review=r.get('needs_review'), confirmed=bool((r.get('review') or {}).get('confirmed')),
+                flags=len(r.get('flags') or []), cost_usd=(r.get('cloud') or {}).get('cost_usd'),
+                date=e and e['date_roc'], amount=e and e['amount'], name1=e and e['values'].get('name1'),
+                neitan=e and e['neitan'])
+
+@app.delete('/api/jobs/{jid}')
+def delete_job(jid: str):
+    if jid in RUNNER.current.values(): raise HTTPException(409, '批次執行中，請先取消')
+    STORE.delete_job(jid); return dict(ok=True)
+
+@app.post('/api/jobs/{jid}/cancel')
+def cancel_job(jid: str):
+    RUNNER.cancel.add(jid); return dict(ok=True)
+
+@app.patch('/api/jobs/{jid}')
+def patch_job(jid: str, body: dict = Body(...)):
+    j = STORE.get_job(jid)
+    if not j: raise HTTPException(404)
+    for k in ('name', 'blind'):
+        if k in body: j[k] = body[k]
+    STORE.save_job(j); return j
+
+# ── 單筆 ───────────────────────────────────────────────────
+@app.get('/api/records/{jid}/{rid}')
+def get_record(jid: str, rid: str):
+    r = STORE.get_rec(jid, rid)
+    if not r: raise HTTPException(404)
+    j = STORE.get_job(jid)
+    r = dict(r); r['effective'] = export.effective(r) if r.get('status') == 'OK' else None
+    r['job'] = dict(id=j['id'], name=j.get('name'), engine=j['engine'], blind=j.get('blind'), privacy=j.get('privacy'), records=j['records'])
+    if j.get('blind'):
+        r.pop('cloud', None); r.pop('engine_detail', None); r['job']['engine'] = 'blind'
+    return r
+
+@app.get('/api/records/{jid}/{rid}/file/{path:path}')
+def record_file(jid: str, rid: str, path: str):
+    base = STORE.rec_dir(jid, rid).resolve()
+    p = (base / path).resolve()
+    if base not in p.parents or not p.exists(): raise HTTPException(404)
+    return FileResponse(str(p), headers={'Cache-Control': 'no-store'})
+
+@app.put('/api/records/{jid}/{rid}/review')
+def put_review(jid: str, rid: str, body: dict = Body(...)):
+    r = STORE.get_rec(jid, rid)
+    if not r or r.get('status') != 'OK': raise HTTPException(404)
+    values = body.get('values') or {}
+    changed = []
+    for k, v in values.items():
+        f = r['fields'].get(k)
+        if not f: continue
+        if scoring.norm(v, f['type']) != scoring.norm(f.get('value'), f['type']): changed.append(k)
+    r['review'] = dict(confirmed=bool(body.get('confirmed')), values=values, changed=changed,
+                       by=(body.get('reviewer') or '').strip()[:40], at=now_iso())
+    STORE.save_rec(r)
+    j = STORE.get_job(jid); STORE.recount(j)
+    return dict(ok=True, changed=changed, review=r['review'])
+
+# ── 真值 / 評測 ────────────────────────────────────────────
+@app.get('/api/gt')
+def list_gt():
+    return STORE.list_gt()
+
+@app.get('/api/gt/template.csv')
+def gt_template():
+    return Response(scoring.gt_template_csv(), media_type='text/csv; charset=utf-8',
+                    headers={'Content-Disposition': 'attachment; filename="ground_truth_template.csv"'})
+
+@app.post('/api/gt')
+async def upload_gt(file: UploadFile = File(...)):
+    data = await file.read()
+    try: gt = scoring.parse_gt(file.filename, data)
+    except Exception as e: raise HTTPException(400, f'無法解析真值檔：{e}')
+    if not gt: raise HTTPException(400, '真值檔沒有任何有效列（需有「檔名」欄）')
+    name = STORE.save_gt(os.path.splitext(file.filename)[0], gt)
+    return dict(name=name, records=len(gt))
+
+@app.delete('/api/gt/{name}')
+def delete_gt(name: str):
+    STORE.delete_gt(name); return dict(ok=True)
+
+@app.get('/api/eval')
+def evaluate(jobs: str = '', gt: str = ''):
+    ids = [x for x in jobs.split(',') if x]
+    gt_map = STORE.get_gt(gt) if gt and gt != 'review' else None
+    mode = 'gt' if gt_map else 'review'
+    out = []
+    for jid in ids:
+        j = STORE.get_job(jid)
+        if not j: continue
+        out.append(scoring.score_job(j, STORE.list_recs(jid), gt_map, mode, S))
+    return dict(mode=mode, gt=gt if gt_map else None, jobs=out)
+
+# ── 匯出 ───────────────────────────────────────────────────
+@app.get('/api/export')
+def do_export(jobs: str = '', format: str = 'csv', scope: str = 'all'):
+    rows, recs_all = [], []
+    for jid in [x for x in jobs.split(',') if x]:
+        j = STORE.get_job(jid)
+        if not j: continue
+        recs = STORE.list_recs(jid)
+        if scope == 'confirmed': recs = [r for r in recs if (r.get('review') or {}).get('confirmed')]
+        elif scope == 'ok': recs = [r for r in recs if r.get('status') == 'OK']
+        if format == 'json': recs_all.append(export.to_json(j, recs))
+        else: rows += export.rows_for(j, recs)
+    stamp = time.strftime('%Y%m%d-%H%M')
+    if format == 'json':
+        merged = '[' + ','.join(s.strip()[1:-1] for s in recs_all if s.strip() not in ('[]', '')) + ']'
+        return Response(merged, media_type='application/json', headers={'Content-Disposition': f'attachment; filename="neitan_{stamp}.json"'})
+    return Response(export.to_csv(rows), media_type='text/csv; charset=utf-8',
+                    headers={'Content-Disposition': f'attachment; filename="neitan_{stamp}.csv"'})
+
+@app.get('/api/export/preview')
+def export_preview(jobs: str = '', scope: str = 'all'):
+    rows = []
+    for jid in [x for x in jobs.split(',') if x]:
+        j = STORE.get_job(jid)
+        if not j: continue
+        recs = STORE.list_recs(jid)
+        if scope == 'confirmed': recs = [r for r in recs if (r.get('review') or {}).get('confirmed')]
+        elif scope == 'ok': recs = [r for r in recs if r.get('status') == 'OK']
+        rows += export.rows_for(j, recs)
+    return dict(columns=export.COLS, rows=rows[:200], total=len(rows))
+
+# ── 清除 ───────────────────────────────────────────────────
+@app.post('/api/purge')
+def purge(body: dict = Body(...)):
+    if body.get('confirm') != 'DELETE': raise HTTPException(400, '需要 confirm=DELETE')
+    if any(RUNNER.current.values()): raise HTTPException(409, '有批次執行中，請先取消')
+    STORE.purge_all(); return dict(ok=True)
+
+
+app.mount('/static', StaticFiles(directory=str(STATIC)), name='static')
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='內壇樂捐表辨識 — 地端 / 雲端 雙版本應用程式')
+    ap.add_argument('--engine', choices=PROFILES, default=os.environ.get('OCR_ENGINE', 'both'),
+                    help='local=地端版（OvisOCR2）；cloud=雲端版（OpenRouter Gemini）；both=評測版')
+    ap.add_argument('--port', type=int, default=int(os.environ.get('PORT', 8765)))
+    ap.add_argument('--host', default='127.0.0.1')
+    ap.add_argument('--open', action='store_true', help='啟動後開啟瀏覽器')
+    a = ap.parse_args(argv)
+    init(a.engine)
+    import uvicorn
+    url = f'http://{a.host}:{a.port}'
+    print(f'內壇樂捐表辨識 {VERSION}  版本={a.engine}  資料夾={DATA}\n→ {url}')
+    if a.open: threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    uvicorn.run(app, host=a.host, port=a.port, log_level='warning')

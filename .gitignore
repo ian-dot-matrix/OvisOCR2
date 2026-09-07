@@ -15,3 +15,7 @@ models/
 __pycache__/
 *.pyc
 .DS_Store
+
+# 應用程式資料（遮蔽後影像、辨識結果、覆核值、真值檔、設定含金鑰）
+data/
+.env

@@ -1,0 +1,44 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "app-both",
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": [
+        "-m",
+        "app",
+        "--engine",
+        "both",
+        "--port",
+        "8765"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "app-local",
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": [
+        "-m",
+        "app",
+        "--engine",
+        "local",
+        "--port",
+        "8766"
+      ],
+      "port": 8766
+    },
+    {
+      "name": "app-cloud",
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": [
+        "-m",
+        "app",
+        "--engine",
+        "cloud",
+        "--port",
+        "8767"
+      ],
+      "port": 8767
+    }
+  ]
+}

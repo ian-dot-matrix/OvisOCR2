@@ -4,6 +4,57 @@
 **只服務這一種表**：空白表校準一次產生模板，之後所有同型表單對位到同一座標系。
 對不上模板結構的影像一律拒收，不做通用 OCR 猜測。
 
+## 應用程式（地端版／雲端版，測試開發中，尚未打包）
+
+依信服部回覆信的需求做成的桌面用網頁應用：上傳掃描檔或**直接指定本機資料夾**（含子資料夾、PDF 逐頁拆）→ 自動對位 → **先遮蔽身分證字號** →
+逐欄辨識 → 低信心欄位標紅交人工確認 → 匯出 CSV/JSON；並內建同批盲測的四指標評測
+（精準度／需覆核比例／速度／成本）。同一套程式以啟動參數決定版本：
+
+| 版本 | 啟動 | 需要 |
+|---|---|---|
+| 地端版 | `python -m app --engine local` | torch + `models/OvisOCR2` 權重（資料不離機） |
+| 雲端版 | `python -m app --engine cloud` | `.env` 的 `OPENROUTER_API_KEY`（不需 torch、不需權重） |
+| 評測版 | `python -m app --engine both` | 兩者皆備；多一個「混合」引擎（雲端讀勾選/金額/日期/編號，地端讀姓名） |
+
+```bash
+source .venv/bin/activate
+uv pip install fastapi uvicorn python-multipart pydantic python-dotenv pymupdf pillow-heif
+cp .env.example .env            # 填入 OpenRouter 金鑰「信眾服務部-OCR-隱私端點」
+python -m app --engine both --open   # → http://127.0.0.1:8765
+```
+
+雲端版預設模型 `google/gemini-3.8-flash`（OpenRouter），請求固定帶 `provider.zdr=true`、
+`data_collection=deny`、JSON schema 結構化輸出、推理內容不回傳；每張回傳實際費用。
+金鑰只存在後端（環境變數或 `data/settings.json`），前端只看得到末四碼。
+
+**隱私設計（對應信件第三點）**
+
+1. 對不上模板的影像直接拒收，不落地、不外送。
+2. 身分證字號區域塗灰後才存檔，任何引擎都不辨識、不儲存；原始上傳檔處理完即刪除。
+3. 外送影像只裁到模板欄位聯集範圍；「強化」等級再塗灰四個姓名欄，姓名改由人工填寫或地端模型辨識（混合模式）。
+4. 覆核頁每一張都可檢視「實際外送影像」。
+5. 資料依保存天數自動刪除，設定頁可一鍵清除全部。
+
+**評測（對應信件第四、五點）**：同一批影像可用「重跑」交給另一個引擎（可標記盲測），
+評測頁以真值檔（CSV 範本可下載）或覆核確認值為基準，並排精準度、靜默錯誤、需覆核比例、
+每張秒數與吞吐、每張費用與年成本推估、外送範圍與供應端。
+
+**目前驗證狀態**：地端路線已用三張實填樣本跑過，結果與 CLI 版完全一致（身分證字號已排除）。
+雲端路線的 HTTP／JSON／費用／錯誤處理是用 `tests/fake_openrouter.py` 假伺服器測通的，
+**尚未用真實金鑰對 OpenRouter 發過請求**；拿到金鑰後第一件事是在設定頁「檢查金鑰」再跑一張。
+
+```
+app/server.py            FastAPI：批次、覆核、匯出、評測、設定
+app/runner.py            批次流程：對位 → 遮蔽 → 存檔 → 引擎 → 共用規則後處理
+app/engines/local_engine.py   包 src/run.py（延遲載入 torch）
+app/engines/cloud_engine.py   OpenRouter Gemini：外送遮蔽影像、多讀共識、費用
+app/imaging.py           解碼（PNG/JPG/PDF/HEIC）、遮蔽、外送裁切
+app/scoring.py           四指標計分（口徑同 tests/score.py）
+app/static/              前端（單頁、無建置）
+src/rules.py             欄位規則層（自 run.py 抽出，不依賴 torch，兩引擎共用）
+data/                    執行資料（遮蔽後影像、結果、覆核值、設定；已 gitignore）
+```
+
 ## 執行環境
 
 在 Apple Silicon（本機 M5 Max / 36GB / macOS 26.6）實測可跑。
@@ -100,6 +151,7 @@ src/calibrate.py          空白表校準 → 產生模板
 src/align.py              糾偏 + 表格線對位 + 不符即拒收
 src/fields.py             欄位型別解析、驗證、打勾偵測、連通元件字數
 src/engine.py             OvisOCR2 推論（MPS、重複輸出截斷、多變體、逐字辨識）
+src/rules.py              欄位規則層（投票、約束、整表後處理；不依賴 torch）
 src/run.py                主流程：共識投票、約束重試、交叉校驗
 src/review.py             人工覆核頁（HTML）
 src/compare.py            比較圖：原件框選 + 手寫/辨識/真值/判定 逐欄對照（PNG）
