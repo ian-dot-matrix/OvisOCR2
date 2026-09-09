@@ -155,6 +155,8 @@ src/rules.py              欄位規則層（投票、約束、整表後處理；
 src/run.py                主流程：共識投票、約束重試、交叉校驗
 src/review.py             人工覆核頁（HTML）
 src/compare.py            比較圖：原件框選 + 手寫/辨識/真值/判定 逐欄對照（PNG）
+src/roi_picker.py         互動量測工具：滑鼠框選/點選直接印出像素座標（新表校準用）
+src/roi_probe.py          已填座標的目視校驗（裁切拼圖，確認框沒歪）
 tests/gt.json             人工判讀地面真值（含個資，未納入版本庫）
 tests/score.py            計分（靜默錯誤 >0 則 exit 1）
 ```
@@ -162,7 +164,11 @@ tests/score.py            計分（靜默錯誤 >0 則 exit 1）
 ## 換新表單怎麼做
 
 1. 拿一張**空白表**掃描，放進 `待識別資料/`
-2. 量出表格外框與列線像素座標，填進 `src/calibrate.py` 的 `AX0/AX1/AY0/AY1`
-3. 用 `src/roi_probe.py` 反覆裁切目視校準各欄位框，填進 `PX`
-4. 在 `FIELDS` 指定每欄的型別、值域、字數
+2. `python src/roi_picker.py 待識別資料/新表.png --mode point`，
+   依序點「表左緣→表右緣→表上緣→金額列下緣」，印出的座標填進
+   `src/calibrate.py` 的 `AX0/AX1/AY0/AY1`
+3. `python src/roi_picker.py 待識別資料/新表.png --mode box`，拖曳框選每個欄位、
+   逐一輸入欄位名稱，印出的 `"欄位名": (x1,y1,x2,y2),` 直接貼進 `PX`
+4. 在 `FIELDS` 指定每欄的型別、值域、字數（`roi_picker.py` 只給座標，不推型別）
 5. `python src/calibrate.py` 產生新模板
+6. 用 `src/roi_probe.py` 目視覆核每個框有沒有裁歪，再拿去跑 `align.py`
