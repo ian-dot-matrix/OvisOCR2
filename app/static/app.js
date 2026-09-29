@@ -676,6 +676,8 @@ async function viewSettings() {
       <div class="desc">排除可能將資料用於訓練或分析的供應端。</div>
       <label for="cloud_reasoning_effort">推理強度</label><select id="cloud_reasoning_effort">${eff.map(e => `<option ${s.cloud_reasoning_effort === e ? 'selected' : ''}>${e}</option>`).join('')}</select>
       <div class="desc">辨識是感知任務，low 通常足夠且較快較省；換模型時若不支援 none 請改回 low。</div>
+      <label for="cloud_service_tier">服務等級</label><select id="cloud_service_tier">${['default', 'priority', 'flex'].map(v => `<option value="${v}" ${s.cloud_service_tier === v ? 'selected' : ''}>${{ default: 'default（標準）', priority: 'priority（快，較貴，無容量時自動退回標準）', flex: 'flex（慢，較便宜，無容量直接失敗）' }[v]}</option>`).join('')}</select>
+      <div class="desc">OpenRouter <code>service_tier</code>：只影響路由優先序與計費，不影響辨識結果。</div>
       <label for="cloud_passes">預設讀取次數</label><input type="number" id="cloud_passes" min="1" max="3" value="${s.cloud_passes}">
       <label for="cloud_concurrency">同時處理張數</label><input type="number" id="cloud_concurrency" min="1" max="8" value="${s.cloud_concurrency}">
       <label for="cloud_timeout_s">逾時（秒）</label><input type="number" id="cloud_timeout_s" min="20" max="600" value="${s.cloud_timeout_s}">
@@ -701,7 +703,7 @@ async function viewSettings() {
   $$('.toggle[data-s]').forEach(t => t.onclick = () => t.classList.toggle('on'));
   $('#save-settings').onclick = async () => {
     const patch = {};
-    for (const id of ['cloud_model', 'cloud_reasoning_effort', 'cloud_passes', 'cloud_concurrency', 'cloud_timeout_s', 'privacy_level', 'usd_twd', 'annual_volume', 'retention_days']) patch[id] = $('#' + id).value;
+    for (const id of ['cloud_model', 'cloud_reasoning_effort', 'cloud_service_tier', 'cloud_passes', 'cloud_concurrency', 'cloud_timeout_s', 'privacy_level', 'usd_twd', 'annual_volume', 'retention_days']) patch[id] = $('#' + id).value;
     patch.cloud_zdr = $('.toggle[data-s=cloud_zdr]').classList.contains('on');
     patch.cloud_data_collection = $('.toggle[data-s=cloud_data_collection]').classList.contains('on') ? 'deny' : 'allow';
     try { await api.put('/api/settings', patch); toast('已儲存', 'ok'); await refreshStatus(); } catch (e) { toast(e.message, 'err'); }

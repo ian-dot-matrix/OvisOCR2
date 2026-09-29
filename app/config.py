@@ -25,6 +25,7 @@ DEFAULTS = dict(
     cloud_data_collection='deny',                 # 排除可能保存資料的供應端
     cloud_require_parameters=True,                # 只用支援 JSON schema 的端點
     cloud_reasoning_effort='low',                 # 辨識是感知任務，低推理即可；可調
+    cloud_service_tier='default',                 # OpenRouter service tier：default／priority（快，貴）／flex（慢，便宜）
     cloud_passes=2,                               # 兩種前處理各讀一次取共識
     cloud_concurrency=3,
     cloud_timeout_s=120,

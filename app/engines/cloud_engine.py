@@ -147,6 +147,8 @@ class CloudEngine:
         }
         if self.s.get('cloud_zdr'): body['provider']['zdr'] = True
         if self.s.get('cloud_reasoning_effort') == 'none': body['reasoning'] = {'enabled': False}
+        tier = self.s.get('cloud_service_tier')
+        if tier and tier != 'default': body['service_tier'] = tier
         last = None
         for attempt in range(3):
             t0 = time.time()
@@ -211,7 +213,7 @@ class CloudEngine:
                     model=self.s.get('cloud_model'), key_name=self.s.get('cloud_key_name'),
                     key_last4=(self.s.api_key[-4:] if self.s.api_key else None), key_source=self.s.key_source,
                     zdr=bool(self.s.get('cloud_zdr')), data_collection=self.s.get('cloud_data_collection'),
-                    base_url=self.s.get('cloud_base_url'))
+                    service_tier=self.s.get('cloud_service_tier'), base_url=self.s.get('cloud_base_url'))
 
 
 # ── 把雲端輸出變成與地端相同 schema 的 fields ───────────────────────────
