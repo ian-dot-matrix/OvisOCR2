@@ -214,7 +214,7 @@ def summary(recs, gts, outdir='out'):
     cv.save(p); return p
 
 if __name__ == '__main__':
-    tpl = json.load(open('template/neitan_v1.json'))
+    tpl = json.load(open('template/neitan_renew_v1.json'))
     gts = json.load(open('tests/gt.json'))
     recs = json.load(open('out/result.json'))
     for rec in recs:

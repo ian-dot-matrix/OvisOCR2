@@ -123,7 +123,7 @@ class Runner:
         ta = time.time()
         tpl, mapper, diag, img = imaging.align_any(img, self.templates)
         rec['template'] = tpl.name; rec['template_version'] = tpl.version
-        rec['align'] = {k: diag[k] for k in ('table_x', 'table_w', 'y_top', 'y_unit', 'rows_matched', 'scale_ratio', 'deskew_deg') if k in diag}
+        rec['align'] = {k: diag[k] for k in ('table_x', 'table_w', 'y_top', 'y_unit', 'rows_matched', 'scale_ratio', 'deskew_deg', 'perspective_corrected') if k in diag}
         rec['image_size'] = [int(img.shape[1]), int(img.shape[0])]
         timing = {'align': round(time.time() - ta, 2)}
 

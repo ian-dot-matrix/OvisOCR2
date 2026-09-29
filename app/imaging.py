@@ -7,6 +7,7 @@ from .config import SRC, MODEL_DIR
 
 if str(SRC) not in sys.path: sys.path.insert(0, str(SRC))
 from align import align_auto, crop as roi_crop, AlignError      # noqa: E402
+from rectify import try_rectify, confident                       # noqa: E402
 import fields as F                                              # noqa: E402
 
 IMAGE_EXT = {'.png', '.jpg', '.jpeg', '.webp', '.tif', '.tiff', '.bmp'}
@@ -52,7 +53,9 @@ def decode_upload(filename: str, data: bytes):
 
 
 def align_any(img, templates):
-    """依序嘗試所有已登錄模板；全部失敗才拒收，並保留每個模板的失敗原因。"""
+    """依序嘗試所有已登錄模板；全部失敗才拒收，並保留每個模板的失敗原因。
+       全部模板對原圖都失敗時，才試一次透視校正（手機斜拍救援），再用校正後的影像
+       整輪重跑同一個迴圈 —— 原圖就能對上的情況完全不會走到這裡。"""
     errors = []
     for t in templates:
         try:
@@ -60,6 +63,19 @@ def align_any(img, templates):
             return t, mapper, diag, img2
         except AlignError as e:
             errors.append(f'{t.version}: {e}')
+
+    rectified = try_rectify(img)
+    if rectified is not None:
+        for t in templates:
+            try:
+                mapper, diag, img2 = align_auto(rectified, t.data)
+                if not confident(diag, t.data):
+                    # 見 rectify.confident：校正後僅勉強壓線通過比誠實拒收更危險。
+                    raise AlignError(f"僅 {diag['rows_matched']}/{len(t.data['anchor']['row_v'])} 列線通過，信心不足")
+                diag['perspective_corrected'] = True
+                return t, mapper, diag, img2
+            except AlignError as e:
+                errors.append(f'{t.version} (透視校正後): {e}')
     raise AlignError('；'.join(errors))
 
 
