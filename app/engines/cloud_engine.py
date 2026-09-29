@@ -117,7 +117,7 @@ class CloudEngine:
                 'additionalProperties': False}
 
     def _prompt(self, keys, tpl, masked_labels):
-        lines = ['你是宗教團體的表單登錄助理。影像是「靈鷲山水陸空大法會 內壇樂捐表」的掃描件，'
+        lines = [f'你是宗教團體的表單登錄助理。影像是「{tpl.name}」的掃描件，'
                  '請逐欄「轉寫」手寫內容，輸出 JSON。',
                  '規則：',
                  '1. 只轉寫影像上實際寫的字，不要推測、不要補全；空白欄位回傳空字串；被打叉或畫刪除線的欄位視為空白。',

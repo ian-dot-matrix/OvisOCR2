@@ -45,7 +45,7 @@ $('#lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox' |
 // ───────────────────────── 狀態 ─────────────────────────
 const state = {
   status: null, templates: null, jobs: [], route: { view: 'recognize', args: [] },
-  rec: { engine: null, privacy: 'standard', passes: 2, blind: false, files: [], name: '', uploading: false, folder: null, folderRecursive: true },
+  rec: { engine: null, template: '', privacy: 'standard', passes: 2, blind: false, files: [], name: '', uploading: false, folder: null, folderRecursive: true },
   rv: { jid: null, rid: null, rec: null, draft: {}, filter: 'all', focus: null, reviewer: localStorage.getItem('reviewer') || '' },
   ex: { jobs: new Set(), scope: 'all', format: 'csv', preview: null },
   ev: { gt: 'review', jobs: new Set(), result: null, gts: [] },
@@ -127,7 +127,11 @@ async function viewRecognize() {
     <div id="eopts" style="margin-top:14px"></div>
   </div>
   <div class="card">
-    <h2>2. 加入表單影像</h2>
+    <h2>2. 選擇表單模板</h2>
+    <div class="row center wrap" style="gap:10px"><select id="tplsel" style="max-width:460px"></select><span class="tiny" id="tplhint"></span></div>
+  </div>
+  <div class="card">
+    <h2>3. 加入表單影像</h2>
     <div class="drop" id="drop"><b>拖曳掃描檔到這裡，或點擊選擇</b>支援 PNG／JPG／PDF（多頁自動拆頁）／HEIC，可一次多選。建議 300 dpi 掃描、整張入鏡、避免手機斜拍。</div>
     <input type="file" id="fileinput" multiple accept=".png,.jpg,.jpeg,.pdf,.heic,.heif,.webp,.tif,.tiff" hidden>
     <div class="files" id="files"></div>
@@ -151,7 +155,7 @@ async function viewRecognize() {
     <div id="upload-progress" style="margin-top:10px" hidden><div class="bar"><i style="width:0"></i></div><div class="tiny" style="margin-top:4px">上傳中…</div></div>
   </div>
   <div class="card"><div class="row center"><h2 style="margin:0">最近批次</h2><span class="grow"></span><span class="tiny">每 1.5 秒自動更新</span></div><div class="jobs" id="jobs"><div class="muted small" style="padding:10px 0">尚無批次</div></div></div>`;
-  renderEngineCards(); renderFiles();
+  renderEngineCards(); renderFiles(); renderTemplateSelect();
   const drop = $('#drop'), fi = $('#fileinput');
   drop.onclick = () => fi.click();
   fi.onchange = () => { addFiles(fi.files); fi.value = ''; };
@@ -180,6 +184,30 @@ async function viewRecognize() {
   $('#blind').onchange = e => state.rec.blind = e.target.checked;
   $('#start').onclick = startJob;
   await loadJobs(); state.poll = setInterval(loadJobs, 1500);
+}
+// 模板選擇器的值：'' = 自動；'form:<名稱>' = 該表種所有版本；其他 = 單一模板 id（server._resolve_templates）
+function templateLabel(sel) {
+  if (!sel) return '自動判斷';
+  if (sel.startsWith('form:')) return sel.slice(5) + '（所有版本）';
+  const t = state.templates.find(x => x.id === sel); return t ? `${t.name} · ${t.version}` : sel;
+}
+function renderTemplateSelect() {
+  const el = $('#tplsel'); if (!el) return;
+  const groups = {};
+  for (const t of state.templates) (groups[t.name] = groups[t.name] || []).push(t);
+  if (state.rec.template && !state.templates.some(t => state.rec.template === t.id || state.rec.template === 'form:' + t.name)) state.rec.template = '';
+  const opt = (v, label) => `<option value="${esc(v)}" ${state.rec.template === v ? 'selected' : ''}>${esc(label)}</option>`;
+  el.innerHTML = opt('', `自動判斷（依序嘗試全部 ${state.templates.length} 個模板，取格線最吻合者）`) +
+    Object.entries(groups).map(([name, ts]) => `<optgroup label="${esc(name)}">` +
+      (ts.length > 1 ? opt('form:' + name, `${name} — 所有版本（${ts.map(t => t.version).join('／')}，自動判斷）`) : '') +
+      ts.map(t => opt(t.id, `${t.version} · ${t.file}`)).join('') + '</optgroup>').join('');
+  const hint = () => {
+    const sel = state.rec.template;
+    $('#tplhint').textContent = !sel ? '混放不同表單時使用。' : sel.startsWith('form:') ? '只在此表種的各版本間判斷；其他表單會被拒收。'
+      : '只用這一個模板對位；版式不符（含同表種的其他版本）會被拒收。';
+  };
+  el.onchange = e => { state.rec.template = e.target.value; hint(); };
+  hint();
 }
 function renderEngineCards() {
   const s = state.status; const wrap = $('#ecards'); wrap.innerHTML = '';
@@ -289,7 +317,7 @@ async function startJob() {
     state.rec.uploading = true; updateStart();
     try {
       const job = await api.post('/api/jobs/from-folder', { path: state.rec.folder.path, recursive: state.rec.folderRecursive, engine: state.rec.engine,
-        privacy: state.rec.privacy, passes: state.rec.passes, blind: state.rec.blind, name: state.rec.name || '' });
+        template: state.rec.template, privacy: state.rec.privacy, passes: state.rec.passes, blind: state.rec.blind, name: state.rec.name || '' });
       afterJobCreated(job);
     } catch (e) { toast('建立批次失敗：' + e.message, 'err'); }
     finally { state.rec.uploading = false; updateStart(); }
@@ -298,7 +326,7 @@ async function startJob() {
   const fd = new FormData();
   state.rec.files.forEach(f => fd.append('files', f, f.webkitRelativePath || f.name));
   fd.append('engine', state.rec.engine); fd.append('privacy', state.rec.privacy); fd.append('passes', state.rec.passes);
-  fd.append('blind', state.rec.blind); fd.append('name', state.rec.name || '');
+  fd.append('blind', state.rec.blind); fd.append('name', state.rec.name || ''); fd.append('template', state.rec.template);
   state.rec.uploading = true; updateStart();
   const up = $('#upload-progress'); up.hidden = false;
   const xhr = new XMLHttpRequest(); xhr.open('POST', '/api/jobs');
@@ -325,7 +353,7 @@ async function loadJobs() {
     const eb = ENGINE_BADGE[j.blind ? 'blind' : j.engine] || ['?', 'gray'];
     const stLabel = { queued: `排隊中${j.queue_position ? `（第 ${j.queue_position} 位）` : ''}`, running: (j.stage || '辨識中'), done: '完成', cancelled: '已取消', error: '錯誤', interrupted: '中斷（重啟前未完成）' }[j.status] || j.status;
     const el = h(`<div class="job">
-      <div><div class="name"><a href="#/review/${j.id}">${esc(j.name || j.id)}</a> <span class="badge ${eb[1]}">${eb[0]}</span>${j.privacy === 'strict' && !j.blind ? ' <span class="badge gray">強化遮蔽</span>' : ''}</div>
+      <div><div class="name"><a href="#/review/${j.id}">${esc(j.name || j.id)}</a> <span class="badge ${eb[1]}">${eb[0]}</span>${j.privacy === 'strict' && !j.blind ? ' <span class="badge gray">強化遮蔽</span>' : ''}${j.template_sel ? ` <span class="badge gray" title="指定模板">${esc(templateLabel(j.template_sel))}</span>` : ''}</div>
         <div class="meta">${fmtTime(j.created_at)} · ${p.total} 張${j.model && !j.blind && j.engine !== 'local' ? ' · ' + esc(j.model.replace('google/', '')) : ''}${t.cost_usd && !j.blind ? ' · ' + fmtUSD(t.cost_usd) : ''}</div></div>
       <div><div class="bar"><i class="${j.status === 'error' ? 'red' : ''}" style="width:${pct}%"></i></div><div class="stage">${j.status === 'running' ? '<span class="spin"></span>' : ''}${esc(stLabel)} · ${p.done}/${p.total}</div></div>
       <div class="small">${t.rejected ? `<span class="pill bad">拒收 ${t.rejected}</span> ` : ''}${t.errors ? `<span class="pill bad">錯誤 ${t.errors}</span> ` : ''}${t.needs_review ? `<span class="pill warn">待覆核 ${t.needs_review}</span> ` : ''}${t.confirmed ? `<span class="pill ok">已確認 ${t.confirmed}</span>` : ''}${p.done && !t.needs_review && !t.rejected && j.status === 'done' && !t.confirmed ? '<span class="pill ok">全部通過</span>' : ''}</div>
@@ -458,7 +486,8 @@ function renderViewer() {
     vw.innerHTML = `<div style="padding:30px;max-width:640px"><div class="notice red"><b>${r.status === 'REJECTED' ? '拒收' : '處理錯誤'}</b><div style="margin-top:6px">${esc(r.reason || '')}</div>${r.hint ? `<div class="small" style="margin-top:8px">${esc(r.hint)}</div>` : ''}</div>${r.status === 'REJECTED' ? '<div class="tiny" style="margin-top:10px">拒收的影像不會留存於系統（避免未遮蔽的身分證字號落地）。修正掃描後請重新上傳。</div>' : ''}</div>`;
     $('#rv-fields').innerHTML = ''; $('#rv-summary').innerHTML = ''; $('#rv-foot').innerHTML = ''; return;
   }
-  const tpl = state.templates.find(t => t.name === r.template) || state.templates[0];
+  // 以 id 找模板：同表種的不同版本共用名稱但 ROI 不同（例：先修法會認捐表 A/B 版）
+  const tpl = state.templates.find(t => t.id === r.template_id) || state.templates.find(t => t.name === r.template) || state.templates[0];
   const [W, H] = r.image_size; const a = r.align; const m = (u, v) => [a.table_x[0] + u * a.table_w, a.y_top + v * a.y_unit];
   const pct = (x, tot) => (x / tot * 100).toFixed(3) + '%';
   let ovs = '';

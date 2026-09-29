@@ -88,7 +88,7 @@ class Runner:
         try:
             self._run_record(job, rec)
         except AlignError as e:
-            rec.update(status='REJECTED', reason=f'對不上內壇樂捐表模板：{e}',
+            rec.update(status='REJECTED', reason=f'對不上{"所選" if job.get("template_ids") else "任何已登錄的"}表單模板：{e}',
                        hint='請確認是同一種表單、掃描完整且未嚴重歪斜（建議 300dpi 掃描、避免手機斜拍）。為避免未遮蔽的影像留存，本張已不存檔。')
         except Exception as e:
             rec.update(status='ERROR', reason=f'{type(e).__name__}: {e}', trace=traceback.format_exc()[-1200:])
@@ -121,8 +121,11 @@ class Runner:
         if img is None: raise RuntimeError('暫存影像讀取失敗')
 
         ta = time.time()
-        tpl, mapper, diag, img = imaging.align_any(img, self.templates)
-        rec['template'] = tpl.name; rec['template_version'] = tpl.version
+        ids = job.get('template_ids') or []           # 空 = 自動：全部模板逐一嘗試
+        cands = [t for t in self.templates if t.id in ids] if ids else self.templates
+        if not cands: raise AlignError(f'批次指定的模板已不存在：{"、".join(ids)}')
+        tpl, mapper, diag, img = imaging.align_any(img, cands)
+        rec['template'] = tpl.name; rec['template_version'] = tpl.version; rec['template_id'] = tpl.id
         rec['align'] = {k: diag[k] for k in ('table_x', 'table_w', 'y_top', 'y_unit', 'rows_matched', 'scale_ratio', 'deskew_deg', 'perspective_corrected') if k in diag}
         rec['image_size'] = [int(img.shape[1]), int(img.shape[0])]
         timing = {'align': round(time.time() - ta, 2)}

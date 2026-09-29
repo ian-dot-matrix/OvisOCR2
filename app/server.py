@@ -132,13 +132,25 @@ def _stage(job, items):
             skipped.append(f'{filename}: {e}')
     job['progress']['total'] = len(job['records']); job['skipped'] = skipped
 
-def _new_job(engine, privacy, passes, blind, name, **extra):
+def _resolve_templates(sel):
+    """模板選擇器 → 候選模板 id 清單。'' = 自動（全部模板逐一嘗試）；
+       'form:<名稱>' = 該表種的所有版本；其他 = 單一模板檔（檔名去副檔名）。"""
+    sel = (sel or '').strip()
+    if not sel: return []
+    ids = ([t.id for t in TPLS if t.name == sel[5:]] if sel.startswith('form:')
+           else [t.id for t in TPLS if t.id == sel])
+    if not ids: raise HTTPException(400, f'找不到模板：{sel}')
+    return ids
+
+def _new_job(engine, privacy, passes, blind, name, template='', **extra):
     _check_engine(engine)
+    template_ids = _resolve_templates(template)
     if privacy not in ('standard', 'strict'): privacy = 'standard'
     if engine == 'hybrid': privacy = 'strict'
     return STORE.new_job(engine=engine, privacy=privacy, passes=max(1, min(3, int(passes))), blind=bool(blind),
                          name=(name or '').strip() or f'{ENGINE_INFO[engine]["short"]} {time.strftime("%m/%d %H:%M")}',
-                         model=S.get('cloud_model') if engine != 'local' else 'OvisOCR2', **extra)
+                         model=S.get('cloud_model') if engine != 'local' else 'OvisOCR2',
+                         template_sel=(template or '').strip(), template_ids=template_ids, **extra)
 
 def _finish_create(job):
     if not job['records']:
@@ -148,8 +160,8 @@ def _finish_create(job):
 
 @app.post('/api/jobs')
 async def create_job(files: List[UploadFile] = File(...), engine: str = Form('local'), privacy: str = Form('standard'),
-                     passes: int = Form(2), blind: bool = Form(False), name: str = Form('')):
-    job = _new_job(engine, privacy, passes, blind, name, source='upload')
+                     passes: int = Form(2), blind: bool = Form(False), name: str = Form(''), template: str = Form('')):
+    job = _new_job(engine, privacy, passes, blind, name, template=template, source='upload')
     items = [(up.filename, await up.read()) for up in files]
     _stage(job, items)
     return _finish_create(job)
@@ -195,7 +207,7 @@ def create_job_from_folder(body: dict = Body(...)):
     p, files, other = _list_folder(body.get('path', ''), bool(body.get('recursive', True)))
     if not files: raise HTTPException(400, f'資料夾內沒有支援的影像／PDF：{p}')
     job = _new_job(body.get('engine', 'local'), body.get('privacy', 'standard'), body.get('passes', 2), body.get('blind', False),
-                   body.get('name') or p.name, source='folder', folder=str(p))
+                   body.get('name') or p.name, template=body.get('template', ''), source='folder', folder=str(p))
     _stage(job, [(str(f.relative_to(p)), f.read_bytes()) for f in files])
     return _finish_create(job)
 
@@ -206,9 +218,12 @@ def rerun_job(jid: str, body: dict = Body(...)):
     engine = body.get('engine', src['engine']); _check_engine(engine)
     privacy = body.get('privacy', src.get('privacy', 'standard'))
     if engine == 'hybrid': privacy = 'strict'
+    template = body.get('template', src.get('template_sel', ''))
+    template_ids = _resolve_templates(template)
     job = STORE.new_job(engine=engine, privacy=privacy, passes=int(body.get('passes', src.get('passes', 2))), blind=bool(body.get('blind', False)),
                         name=(body.get('name') or f'{src.get("name")} → {ENGINE_INFO[engine]["short"]}'),
-                        model=S.get('cloud_model') if engine != 'local' else 'OvisOCR2', rerun_of=jid)
+                        model=S.get('cloud_model') if engine != 'local' else 'OvisOCR2', rerun_of=jid,
+                        template_sel=template, template_ids=template_ids)
     staged = STORE.job_dir(job['id']) / 'staged'; staged.mkdir(parents=True, exist_ok=True)
     for r in STORE.list_recs(jid):
         if r.get('status') != 'OK': continue
