@@ -860,7 +860,13 @@
    "v2": 1.063363,
    "type": "freetext",
    "label": "捐贈者生日",
-   "pii": "never"
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
   },
   "id_no": {
    "u1": 0.71391,
@@ -870,7 +876,14 @@
    "type": "roc_id",
    "label": "身分證字號",
    "max_new": 20,
-   "pii": "never"
+   "pii": "never",
+   "mask_pad": [
+    0.01,
+    0.05,
+    0.003,
+    0.005
+   ],
+   "mask_to_edge": true
   },
   "donor_phone": {
    "u1": 0.168056,
@@ -879,7 +892,13 @@
    "v2": 1.130489,
    "type": "freetext",
    "label": "聯絡電話",
-   "pii": "never"
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
   },
   "donor_addr": {
    "u1": 0.168056,
@@ -888,7 +907,13 @@
    "v2": 1.196989,
    "type": "freetext",
    "label": "通訊地址",
-   "pii": "never"
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
   },
   "donor_email": {
    "u1": 0.168056,
@@ -897,7 +922,13 @@
    "v2": 1.266625,
    "type": "freetext",
    "label": "E-mail",
-   "pii": "never"
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
   },
   "card_block": {
    "u1": 0.0,
@@ -906,7 +937,13 @@
    "v2": 1.538269,
    "type": "freetext",
    "label": "信用卡捐款授權書",
-   "pii": "never"
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
   },
   "service_member": {
    "u1": 0.114085,
@@ -926,7 +963,13 @@
    "v2": 1.85069,
    "type": "freetext",
    "label": "服務委員行動電話",
-   "pii": "never"
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
   },
   "receipt_no": {
    "u1": 0.838087,

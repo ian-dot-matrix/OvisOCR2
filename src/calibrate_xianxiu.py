@@ -131,6 +131,7 @@ PX_A = {
  "yksx_chk":   ( 132, 1715,  175, 1767),
  "yksx_amt":   ( 577, 1679,  833, 1966),
  "yksx_donor": ( 843, 1679, 1303, 1966),
+ "card_block":   ( 106, 2493, 2381, 2950),    # A 版信用卡區下緣低約 18px
  # A 版表尾比 B 版高約 50px
  "service_member": ( 360, 3160,  760, 3262),
  "service_phone":  ( 340, 3262,  760, 3350),
@@ -140,7 +141,11 @@ PX_A = {
 NAME = dict(type="person", max_new=16, optional=True, pii="name")
 CHK = lambda label: dict(type="checkbox", label=label)
 MONEY = lambda label: dict(type="money", label=label, max_new=12, optional=True, range=[1, 9999999])
-NEVER = lambda label: dict(type="freetext", label=label, pii="never")   # 只做遮蔽定位
+# 遮蔽邊界 [左,右,上,下]（u/v 單位）。app 對 pii=never 預設的安全邊（左 9%、上 4%、下 9%）
+# 是為內壇樂捐表的單一身分證欄設計；本表身分證列正上方就是緣金總額、聯絡資料列緊貼
+# 捐贈者姓名，套預設會把要辨識的金額與姓名一起遮掉，故逐欄指定緊的邊界。
+TIGHT = [0.003, 0.003, 0.003, 0.003]
+NEVER = lambda label: dict(type="freetext", label=label, pii="never", mask_pad=TIGHT)   # 只做遮蔽定位
 
 PAI_LABEL = {"dabei": "大悲功德主50", "daci": "大慈功德主30", "puti": "菩提功德主10",
              "yuanman": "圓滿功德主05", "pingan": "平安功德主01"}
@@ -193,7 +198,8 @@ FIELDS = {
  "tot_shi":    dict(type="cjk_num", label="緣金總額-拾位", max_new=8),
  "tot_yuan":   dict(type="cjk_num", label="緣金總額-元位", max_new=8),
  "donor_name":  dict(type="person", label="捐贈者姓名", max_new=16, pii="name"),
- "id_no":       dict(type="roc_id", label="身分證字號", max_new=20, pii="never"),
+ "id_no":       dict(type="roc_id", label="身分證字號", max_new=20, pii="never",
+                     mask_pad=[0.01, 0.05, 0.003, 0.005], mask_to_edge=True),
  "donor_birth": NEVER("捐贈者生日"),
  "donor_phone": NEVER("聯絡電話"),
  "donor_addr":  NEVER("通訊地址"),

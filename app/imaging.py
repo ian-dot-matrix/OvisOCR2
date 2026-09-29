@@ -102,7 +102,13 @@ def mask_regions(img, mapper, tpl, keys):
     out = img.copy(); h, w = img.shape[:2]; boxes = {}
     for k in keys:
         roi = tpl.rois[k]
-        if roi.get('pii') == 'never':
+        if roi.get('mask_pad'):
+            # 模板自訂遮蔽邊界 [左, 右, 上, 下]（u/v 單位）：欄位緊鄰其他要辨識的欄位時，
+            # 預設的大安全邊會把鄰欄一起遮掉（例：先修法會認捐表身分證列正上方就是緣金總額）
+            l, r, t_, b_ = roi['mask_pad']
+            b = roi_box(mapper, roi, pad_u=(l, r), pad_v=(t_, b_))
+            if roi.get('mask_to_edge'): b[2] = w
+        elif roi.get('pii') == 'never':
             b = roi_box(mapper, roi, pad_u=(0.09, 0.05), pad_v=(0.04, 0.09))
             b[2] = w
         else:
