@@ -75,37 +75,57 @@ def align(img, tpl):
     if len(vp) < 2 or len(hp) < 2:
         raise AlignError(f"找不到表格外框 (vlines={len(vp)}, hlines={len(hp)})")
 
-    x0, x1 = vp[0], vp[-1]
-    tw = x1 - x0
-    if tw < w * 0.75:
-        raise AlignError(f"表格寬度異常 {tw}/{w}，可能不是內壇樂捐表")
+    anc    = tpl["anchor"]
+    aspect = anc["aspect"]                    # (v=1 列線-表上) / 表寬
+    row_v  = anc["row_v"]
+    # 以下三項為選用，模板未指定時行為與原本完全相同：
+    #   min_rows   至少要 snap 到幾條列線。列線間距密集的表（每列 ~90px）用寬鬆的 3 條
+    #              門檻會巧合命中別的表或橫幅，故列線多的模板要求大多數都對上。
+    #   snap_tol   snap 容許誤差（v=1 高度的比例），預設 0.035。
+    #   outer_alts 外框候選也試「去掉最外側一條直線」—— 掃描器頁緣陰影會被當成表格外框。
+    need = anc.get("min_rows", 3)
+    tol  = anc.get("snap_tol", 0.035)
+    frames = [(vp[0], vp[-1])]
+    if anc.get("outer_alts") and len(vp) >= 3:
+        frames += [(vp[0], vp[-2]), (vp[1], vp[-1])]
+    frames = [(a, b) for a, b in frames if b - a >= w * 0.75]
+    if not frames:
+        raise AlignError(f"表格寬度異常 {vp[-1] - vp[0]}/{w}，可能不是已登錄的表單")
 
-    aspect = tpl["anchor"]["aspect"]          # (金額列下緣-表上) / 表寬
-    row_v  = tpl["anchor"]["row_v"]
-    yunit_guess = aspect * tw                 # 預期 v=1 對應的像素高度
-
-    # 表上緣 = 第一條夠強的水平線；以它為起點，把預期列線 snap 到實測列線
+    # 表上緣 = 前幾條夠強的水平線之一；以它為起點，把預期列線 snap 到實測列線
     best = None
-    for cand_top in hp[:3]:
-        pred = [cand_top + v * yunit_guess for v in row_v]
-        pairs, resid = [], 0.0
-        for v, py in zip(row_v, pred):
-            near = min(hp, key=lambda y: abs(y - py))
-            if abs(near - py) <= max(6, yunit_guess * 0.035):
-                pairs.append((v, near)); resid += (near - py) ** 2
-        if len(pairs) >= 3:
-            score = (len(pairs), -resid)
-            if best is None or score > best[0]: best = (score, cand_top, pairs)
+    for fx0, fx1 in frames:
+        yunit_guess = aspect * (fx1 - fx0)    # 預期 v=1 對應的像素高度
+        for cand_top in hp[:3]:
+            pred = [cand_top + v * yunit_guess for v in row_v]
+            pairs, resid = [], 0.0
+            for v, py in zip(row_v, pred):
+                near = min(hp, key=lambda y: abs(y - py))
+                if abs(near - py) <= max(6, yunit_guess * tol):
+                    pairs.append((v, near)); resid += (near - py) ** 2
+            if len(pairs) >= need:
+                score = (len(pairs), -resid)
+                if best is None or score > best[0]:
+                    best = (score, cand_top, pairs, fx0, fx1, yunit_guess)
     if best is None:
-        raise AlignError("列線結構不符內壇樂捐表模板（無法 snap 至少 3 條列線）")
+        raise AlignError(f"列線結構不符模板（無法 snap 至少 {need} 條列線）")
 
-    _, y_top, pairs = best
+    _, y_top, pairs, x0, x1, yunit_guess = best
+    tw = x1 - x0
     # 對 (v -> y) 做最小平方，求 y = y0 + v*yunit
     V = np.array([p[0] for p in pairs]); Y = np.array([p[1] for p in pairs], float)
     A = np.vstack([np.ones_like(V), V]).T
     (y0, yunit), *_ = np.linalg.lstsq(A, Y, rcond=None)
     if not (0.75 < (yunit / yunit_guess) < 1.25):
         raise AlignError(f"垂直尺度異常 ratio={yunit/yunit_guess:.3f}")
+
+    # 同一格線、不同印刷版（例如表頭有無色塊橫幅）靠表上方的整幅橫線數區分；
+    # 模板未指定則不檢查。否則兩版模板都對得上，align_any 會拿到錯版的 ROI。
+    above = tpl["anchor"].get("above_lines")
+    if above:
+        n = sum(1 for y in hp if y0 - 0.35 * yunit < y < y0 - 0.04 * yunit)
+        if not (above[0] <= n <= above[1]):
+            raise AlignError(f"表頭版式不符（表上方整幅橫線 {n} 條，預期 {above[0]}–{above[1]}）")
 
     def mapper(u, v): return (x0 + u * tw, y0 + v * yunit)
     diag = dict(table_x=[int(x0), int(x1)], table_w=int(tw), y_top=float(y0),

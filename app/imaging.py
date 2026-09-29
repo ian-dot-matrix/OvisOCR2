@@ -56,13 +56,19 @@ def align_any(img, templates):
     """依序嘗試所有已登錄模板；全部失敗才拒收，並保留每個模板的失敗原因。
        全部模板對原圖都失敗時，才試一次透視校正（手機斜拍救援），再用校正後的影像
        整輪重跑同一個迴圈 —— 原圖就能對上的情況完全不會走到這裡。"""
-    errors = []
+    errors, hits = [], []
     for t in templates:
         try:
             mapper, diag, img2 = align_auto(img, t.data)
-            return t, mapper, diag, img2
+            hits.append((diag['rows_matched'] / len(t.data['anchor']['row_v']), t, mapper, diag, img2))
         except AlignError as e:
             errors.append(f'{t.version}: {e}')
+    if hits:
+        # 不取「第一個通過的」：列線少的模板（內壇樂捐表 5 條、門檻 3 條）會巧合命中
+        # 別種表單，實測先修法會認捐表有 8/21 張被 neitan_renew_v1 以 3/5 列線接受。
+        # 取列線命中比例最高者；同分時保留原本的模板順序。
+        _, t, mapper, diag, img2 = max(hits, key=lambda h: h[0])
+        return t, mapper, diag, img2
 
     rectified = try_rectify(img)
     if rectified is not None:
