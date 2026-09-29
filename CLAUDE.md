@@ -1,0 +1,158 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+A template-locked OCR system for exactly one paper form: 靈鷲山水陸空大法會的「內壇樂捐表」(a
+specific donation-registration form). It is **not** general-purpose OCR — an image that doesn't
+match a registered template's printed table structure is rejected outright, never guessed at.
+
+Two layers on top of the same core:
+- `src/` — the original CLI pipeline (calibration, alignment, local OvisOCR2 inference). Depends on
+  torch.
+- `app/` — a FastAPI web app wrapping `src/` with a job queue, dual engines (local/cloud/hybrid),
+  masking, review UI, CSV/JSON export, and 4-metric evaluation. Cloud-only deployments don't need
+  torch or model weights at all (`app/engines/local_engine.py` imports torch lazily on first use).
+
+Read `README.md` for the full design rationale (why table-line alignment instead of feature
+matching, why field types restrict legal character sets, the multi-signal cross-validation scheme).
+It's in Chinese but is the primary design doc — don't duplicate it here, read it when you need the
+"why".
+
+## Commands
+
+Everything below assumes `source .venv/bin/activate` and running from the repo root (scripts under
+`src/` use bare imports like `from align import ...` and relative paths like `template/...`, so they
+need `PYTHONPATH=src` and must be invoked from the project root, not from inside `src/`).
+
+Environment setup is split because the local (torch) and cloud (no torch) paths have very different
+dependency footprints — see `README.md` for the exact per-version install subsets. Full install:
+`pip install -r requirements.txt`. Model weights (1.7GB, Apple Silicon / MPS only — no CUDA path):
+```
+python -c "from huggingface_hub import snapshot_download; snapshot_download('ATH-MaaS/OvisOCR2', local_dir='models/OvisOCR2')"
+```
+
+CLI pipeline (all operate on `template/neitan_v1.json`, hardcoded in `src/run.py`):
+```bash
+PYTHONPATH=src python src/calibrate.py     # blank-form calibration → template/neitan_v1.json
+PYTHONPATH=src python src/run.py           # recognize 待識別資料/*.png → out/result.json
+PYTHONPATH=src python src/review.py        # → out/review.html manual review page
+PYTHONPATH=src python src/compare.py       # → out/compare/*.png comparison images
+PYTHONPATH=src python tests/score.py       # score against tests/gt.json (not in repo — see below)
+```
+
+Web app (auto-discovers every `template/*.json`, tries each in turn):
+```bash
+python -m app --engine local   # needs torch + models/OvisOCR2
+python -m app --engine cloud   # needs .env OPENROUTER_API_KEY, no torch needed
+python -m app --engine both --open   # both engines + a "hybrid" engine, opens browser
+```
+`.claude/launch.json` has matching debug configs (`app-both` :8765, `app-local` :8766, `app-cloud`
+:8767).
+
+No pytest/lint config exists in this repo — testing is two purpose-built scripts, not a test suite:
+- `tests/score.py` — scores `out/result.json` against `tests/gt.json` (hand-labeled ground truth).
+  Exits non-zero if any *silent error* exists (wrong value that wasn't flagged for review) — that's
+  the metric that matters here, not raw accuracy. **`tests/gt.json` and the sample scans under
+  `待識別資料/` are gitignored** (real names/ID numbers) and won't exist in a fresh checkout, so this
+  can't run out of the box; you'd need to supply your own samples + ground truth in that format.
+- `tests/fake_openrouter.py <port>` — a fake OpenRouter server for exercising the cloud engine's
+  HTTP/JSON/usage/error paths without a real API key: `python tests/fake_openrouter.py 8799`, then
+  point the app at it with `OPENROUTER_BASE_URL=http://127.0.0.1:8799/api/v1` (auth token is
+  `sk-test...`).
+
+New-form calibration tools (see README's "換新表單怎麼做" for the full walkthrough):
+```bash
+python src/roi_picker.py 待識別資料/新表.png --mode point   # click table L/R/top/bottom → prints AX0/AX1/AY0/AY1
+python src/roi_picker.py 待識別資料/新表.png --mode box     # drag-select fields → prints PX = {...}
+python src/roi_probe.py                                     # visual sanity check of ROI boxes
+```
+`src/calibrate_renewal.py` is a second worked example of a calibration script (for a differently
+laid-out version of the same form) — useful as a template when adding another form variant, since
+`roi_picker.py`'s box/point modes need an interactive display and can't be driven headlessly.
+
+## Architecture
+
+### Template-locked alignment, not feature matching
+
+`template/*.json` — one file per form *version* (printed layout changes between years/reprints).
+Each defines an `anchor` (table aspect ratio + normalized row positions) and `rois` (field boxes in
+`u,v` coordinates normalized to the table's own left/right edges and top/bottom-of-amount-row, not
+absolute pixels). Field semantics (`key` names, `type`, `label`) stay stable across template
+versions; only coordinates differ per version.
+
+`src/align.py` finds the printed table's horizontal/vertical rule lines via morphological line
+detection (not corner/feature detection), deskews small rotation first, snaps the template's
+expected row positions to detected lines via least-squares, and raises `AlignError` (caught upstream
+as a hard reject, never a fallback guess) if fewer than 3 rows snap within tolerance, if the table
+width ratio is implausible, or if the vertical scale ratio falls outside `[0.75, 1.25]`. Because the
+`u,v` system is normalized to the table's own measured width/height, alignment is scale/DPI
+invariant by construction — but it assumes a roughly flat, non-perspective-distorted capture; oblique
+phone photos with a curved/warped page edge will fail line detection regardless of template
+calibration (this is a capture-quality problem, not a template problem — see the "避免手機斜拍"
+guidance in error messages).
+
+`app/formtpl.py` loads every `template/*.json` at startup; `app/imaging.align_any()` tries each in
+order and only rejects if *all* fail. Adding a new form variant is just dropping in a new template
+JSON — no code change needed on the app side. The CLI (`src/run.py`) is single-template only
+(hardcoded `neitan_v1.json`); pass `tpl=` explicitly to `process()` to use a different one from a
+script.
+
+### Recognition pipeline shape
+
+Per field: crop → ink-density check (empty short-circuits) → OCR across 3 preprocessing variants
+(original / contrast-enhanced / binarized) → vote → constraint check (`src/rules.py::ok`, driven by
+the field's `type`/`range`/`glyphs` from the template) → if constraints fail, escalate to
+wider/higher-res preprocessing variants and re-vote, then as a last resort split into individual
+glyphs via connected-component analysis and read one at a time. Name fields that appear twice on the
+form (內壇 functionary name vs 外壇 name) get an additional cross-region character-level vote
+(`_reconcile_names` in `src/run.py`) — low per-character agreement (<0.65) is left as a flagged tie
+rather than auto-resolved.
+
+**`src/fields.py`** (type parsing/validation: `parse_cjk_num`, `parse_digits`, `parse_roc_id`,
+`checkbox_state`, `has_ink`, `glyph_boxes`/`count_glyphs`) and **`src/rules.py`** (`vote`, `ok`,
+`post`) have **zero torch dependency** and are shared unchanged between the local engine
+(`app/engines/local_engine.py`) and the cloud engine (`app/engines/cloud_engine.py::build_fields`).
+This is deliberate: both engines' outputs get run through the identical constraint/voting logic
+before comparison, so the 4-metric evaluation (`app/scoring.py`) measures recognition ability, not
+which engine happens to have looser validation. When touching field validation logic, changes belong
+in `rules.py`/`fields.py`, not duplicated per-engine.
+
+`src/engine.py` (`Ovis` class) wraps the local OvisOCR2 model — MPS inference only (no CUDA path;
+the official vLLM+Triton route doesn't run on macOS). Handles small-crop degenerate repetition
+(`_dedupe`, since the model won't emit EOS on tiny inputs) and produces the 3 base + 3 escalation
+preprocessing variants.
+
+### Privacy-by-design ordering (app layer)
+
+The pipeline order in `app/runner.py::_run_record` is load-bearing, not incidental: decode → **align
+→ mask PII regions → write the masked image to disk → delete the original upload** → only then run
+recognition. ID-number fields (`pii: "never"` in the template) are never sent to any engine, local or
+cloud — the ROI exists only to locate where to mask. Under `privacy_level: "strict"`, name fields
+(`pii: "name"`) get masked before the cloud request too, and the "hybrid" engine reads them locally
+instead (`app/engines/local_engine.py::reconcile_and_post`). The cloud engine only ever receives
+`imaging.payload_crop()` — the union of the fields it's allowed to read, cropped from the
+already-masked image, never the full page.
+
+### App module map
+
+- `app/config.py` — settings layering: env vars (`OCR_*`) > `.env` (`OPENROUTER_API_KEY`) >
+  `data/settings.json` (editable via API, keys never exposed past last-4 chars to the frontend).
+- `app/formtpl.py` — template registry (see above).
+- `app/imaging.py` — decode (PNG/JPG/PDF/HEIC), masking, payload cropping. No model dependency;
+  both engines go through this first.
+- `app/runner.py` — job queue: one worker thread per lane (`local` serialized, `cloud` can run
+  `cloud_concurrency` requests in parallel via `ThreadPoolExecutor`).
+- `app/engines/local_engine.py` / `app/engines/cloud_engine.py` — the two recognition backends;
+  both ultimately funnel through `src/rules.py` as described above.
+- `app/store.py` / `app/export.py` / `app/scoring.py` — job/record persistence under `data/`
+  (gitignored), CSV/JSON export, the 4-metric evaluation (accuracy / silent-error rate /
+  review-rate / speed+cost) referenced in the README.
+- `app/static/` — single-page frontend, no build step.
+
+### Data that's gitignored (won't exist in a fresh checkout)
+
+`待識別資料/` (source scans — real PII), `tests/gt.json` (hand-labeled ground truth — real PII),
+`out/` (recognition output), `data/` (app runtime data: masked images, results, review values,
+settings incl. API key), `models/` (1.7GB weights), `.env`.
