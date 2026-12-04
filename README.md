@@ -16,6 +16,14 @@
 | 雲端版 | `python -m app --engine cloud` | `.env` 的 `OPENROUTER_API_KEY`（不需 torch、不需權重） |
 | 評測版 | `python -m app --engine both` | 兩者皆備；多一個「混合」引擎（雲端讀勾選/金額/日期/編號，地端讀姓名） |
 
+雲端版與評測版另可選 **Google Document AI** 引擎（`docai`，處理器 `pretrained-ocr-v2.1.1`）：
+需先 `gcloud auth application-default login` 並設定配額專案（見 `shuilu-ocr-fde-guide.md`），
+不收 API 金鑰。只用同步 `:process`、影像 base64 內嵌（Google 端不落地）；它只回傳整頁文字與字框，
+依模板座標把每個字分配到欄位，勾選欄改由地端墨跡密度判定，之後與 Gemini 走同一套規則與評分。
+預設 2 讀（原圖＋對比強化，不一致即送覆核），每讀 US$0.0015。
+2026-10 A/B（2005 欄，以覆核值為基準）：Gemini 95.2%／靜默 1.7%，Document AI 78.8%／靜默 4.1%、
+姓名字元錯誤率 42.6% —— 定位為對照與低成本選項，不是預設引擎。Cloud Vision 只在 `tests/google_ab.py` 使用。
+
 ```bash
 source .venv/bin/activate
 uv pip install fastapi uvicorn python-multipart pydantic python-dotenv pymupdf pillow-heif
@@ -42,12 +50,15 @@ python -m app --engine both --open   # → http://127.0.0.1:8765
 **目前驗證狀態**：地端路線已用三張實填樣本跑過，結果與 CLI 版完全一致（身分證字號已排除）。
 雲端路線的 HTTP／JSON／費用／錯誤處理是用 `tests/fake_openrouter.py` 假伺服器測通的，
 **尚未用真實金鑰對 OpenRouter 發過請求**；拿到金鑰後第一件事是在設定頁「檢查金鑰」再跑一張。
+Document AI 引擎的網頁端串接同樣以 `tests/fake_docai.py` 測通（假字格點，不代表辨識能力）：
+`python tests/fake_docai.py 8798`，再以 `DOCAI_ACCESS_TOKEN=test OCR_DOCAI_BASE_URL=http://127.0.0.1:8798/v1` 啟動 app。
 
 ```
 app/server.py            FastAPI：批次、覆核、匯出、評測、設定
 app/runner.py            批次流程：對位 → 遮蔽 → 存檔 → 引擎 → 共用規則後處理
 app/engines/local_engine.py   包 src/run.py（延遲載入 torch）
-app/engines/cloud_engine.py   OpenRouter Gemini：外送遮蔽影像、多讀共識、費用
+app/engines/cloud_engine.py   OpenRouter Gemini：外送遮蔽影像、多讀共識、費用；build_fields 為所有雲端引擎共用
+app/engines/google_engine.py  Google Document AI（網頁端）與 Cloud Vision（僅 A/B 腳本）：字框 → 欄位
 app/imaging.py           解碼（PNG/JPG/PDF/HEIC）、遮蔽、外送裁切
 app/scoring.py           四指標計分（口徑同 tests/score.py）
 app/static/              前端（單頁、無建置）
@@ -155,14 +166,29 @@ src/rules.py              欄位規則層（投票、約束、整表後處理；
 src/run.py                主流程：共識投票、約束重試、交叉校驗
 src/review.py             人工覆核頁（HTML）
 src/compare.py            比較圖：原件框選 + 手寫/辨識/真值/判定 逐欄對照（PNG）
+src/roi_picker.py         互動量測工具：滑鼠框選/點選直接印出像素座標（新表校準用）
+src/roi_probe.py          已填座標的目視校驗（裁切拼圖，確認框沒歪）
 tests/gt.json             人工判讀地面真值（含個資，未納入版本庫）
 tests/score.py            計分（靜默錯誤 >0 則 exit 1）
 ```
 
 ## 換新表單怎麼做
 
+> **建議用網頁的「模板」頁**（`app/static/tpleditor.js`，後端 `app/tpledit.py`）：上傳樣本 → 複製最像的
+> 既有模板 → 拖曳調整欄位框（吸附格線）、點選錨定列線 → 框選表頭**識別區** → 加入實際填寫過的樣本 →
+> **互撞測試** → 發佈，不必寫校準腳本。格線相同的不同法會／年度靠識別區（表頭印刷字樣比對）區分；
+> 發佈前必須通過互撞測試（不誤收其他模板的樣本、也不被其他模板誤收）。已發佈的模板不再修改，
+> 要改就「建立新版」，舊版停用但保留給舊紀錄（唯一例外：法會標記可在清單上直接改，它不影響對位）。
+> **每個批次必須先選法會**（年度＋類型＋場次），只在該法會的模板之間判斷；混進來的別場法會表單會被拒收，
+> 並註明它看起來屬於哪一場。所以模板一定要標法會，同一場法會的模板要標得一樣（場次「3」「第3場」會自動
+> 統一成「第三場」）。以下是原本的腳本流程，供沒有網頁時使用。
+
 1. 拿一張**空白表**掃描，放進 `待識別資料/`
-2. 量出表格外框與列線像素座標，填進 `src/calibrate.py` 的 `AX0/AX1/AY0/AY1`
-3. 用 `src/roi_probe.py` 反覆裁切目視校準各欄位框，填進 `PX`
-4. 在 `FIELDS` 指定每欄的型別、值域、字數
+2. `python src/roi_picker.py 待識別資料/新表.png --mode point`，
+   依序點「表左緣→表右緣→表上緣→金額列下緣」，印出的座標填進
+   `src/calibrate.py` 的 `AX0/AX1/AY0/AY1`
+3. `python src/roi_picker.py 待識別資料/新表.png --mode box`，拖曳框選每個欄位、
+   逐一輸入欄位名稱，印出的 `"欄位名": (x1,y1,x2,y2),` 直接貼進 `PX`
+4. 在 `FIELDS` 指定每欄的型別、值域、字數（`roi_picker.py` 只給座標，不推型別）
 5. `python src/calibrate.py` 產生新模板
+6. 用 `src/roi_probe.py` 目視覆核每個框有沒有裁歪，再拿去跑 `align.py`

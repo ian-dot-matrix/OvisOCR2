@@ -5,11 +5,12 @@
 import cv2, json, glob, os, re, sys, time
 from collections import Counter
 from align import align_auto, crop, AlignError
+from rectify import try_rectify, confident
 from engine import Ovis
 import fields as F
 from rules import parse as _parse, vote as _vote, ok as _ok, post as _post_rules, MIN_COVERAGE
 
-TPL = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'template', 'neitan_v1.json'), encoding='utf-8'))
+TPL = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'template', 'neitan_renew_v1.json'), encoding='utf-8'))
 PROMPT = {
  "person":  "Read the handwritten Chinese name in this image. Output only the name.",
  "cjk_num": "Read the handwritten Chinese character in this image. Output only the character.",
@@ -19,7 +20,8 @@ PROMPT = {
  "freetext":"Read all text in this image.",
 }
 def process(path, ovis, outdir='out', tpl=None, skip=(), pre=None, only=None):
-    """tpl: 模板（預設 neitan_v1）。skip: 不辨識、不存裁切圖的欄位（例如身分證字號）。
+    """tpl: 模板（預設 neitan_renew_v1，現行續報單版；neitan_v1 為舊版，已停用）。
+       skip: 不辨識、不存裁切圖的欄位（例如身分證字號）。
        pre: 已完成的 (mapper, diag, img)，避免對遮蔽後影像重新對位。
        only: 只辨識這些欄位（混合模式下地端僅負責姓名欄）。"""
     tpl = tpl or TPL
@@ -32,10 +34,24 @@ def process(path, ovis, outdir='out', tpl=None, skip=(), pre=None, only=None):
         try:
             mapper, diag, img = align_auto(img, tpl)
         except AlignError as e:
-            rec.update(status='REJECTED', reason=str(e)); return rec
+            # 掃描件對不上時才試透視校正（手機斜拍的救援路徑）；校正影像仍要
+            # 通過 align_auto 原本的格線/尺度檢查，救不回來就照舊拒收。
+            rectified = try_rectify(img)
+            if rectified is None:
+                rec.update(status='REJECTED', reason=str(e)); return rec
+            try:
+                mapper, diag, img = align_auto(rectified, tpl)
+                if not confident(diag, tpl):
+                    # 校正後仍只勉強壓線通過（見 rectify.confident 註解）—— 這種
+                    # 巧合式命中比誠實拒收更危險，一律當作救不回來處理。
+                    raise AlignError(f"透視校正後僅 {diag['rows_matched']}/{len(tpl['anchor']['row_v'])} 列線通過，信心不足")
+                diag['perspective_corrected'] = True
+            except AlignError as e2:
+                rec.update(status='REJECTED', reason=str(e2)); return rec
     rec['status'] = 'OK'
     rec['align'] = {k: diag[k] for k in
-        ('table_x','table_w','y_top','y_unit','rows_matched','scale_ratio','deskew_deg') if k in diag}
+        ('table_x','table_w','y_top','y_unit','rows_matched','scale_ratio','deskew_deg',
+         'perspective_corrected') if k in diag}
 
     cdir = os.path.join(outdir, 'crops', base); os.makedirs(cdir, exist_ok=True)
     for key, roi in tpl['rois'].items():

@@ -117,7 +117,7 @@ class CloudEngine:
                 'additionalProperties': False}
 
     def _prompt(self, keys, tpl, masked_labels):
-        lines = ['你是宗教團體的表單登錄助理。影像是「靈鷲山水陸空大法會 內壇樂捐表」的掃描件，'
+        lines = [f'你是宗教團體的表單登錄助理。影像是「{tpl.name}」的掃描件，'
                  '請逐欄「轉寫」手寫內容，輸出 JSON。',
                  '規則：',
                  '1. 只轉寫影像上實際寫的字，不要推測、不要補全；空白欄位回傳空字串；被打叉或畫刪除線的欄位視為空白。',
@@ -132,14 +132,14 @@ class CloudEngine:
         for k in keys: lines.append(f'- {k}：{FIELD_GUIDE.get(k, tpl.rois[k]["label"])}')
         return '\n'.join(lines)
 
-    def _request(self, data_url, prompt, schema, seed):
+    def _request(self, data_url, prompt, schema, seed, max_tokens=4096, schema_name='neitan_form', timeout=None):
         body = {
             'model': self.s.get('cloud_model'),
             'messages': [{'role': 'user', 'content': [
                 {'type': 'text', 'text': prompt},
                 {'type': 'image_url', 'image_url': {'url': data_url}}]}],
-            'temperature': 0, 'seed': seed, 'max_tokens': 4096,
-            'response_format': {'type': 'json_schema', 'json_schema': {'name': 'neitan_form', 'strict': True, 'schema': schema}},
+            'temperature': 0, 'seed': seed, 'max_tokens': max_tokens,
+            'response_format': {'type': 'json_schema', 'json_schema': {'name': schema_name, 'strict': True, 'schema': schema}},
             'reasoning': {'effort': self.s.get('cloud_reasoning_effort'), 'exclude': True},
             'provider': {'data_collection': self.s.get('cloud_data_collection'),
                          'require_parameters': bool(self.s.get('cloud_require_parameters')),
@@ -147,14 +147,16 @@ class CloudEngine:
         }
         if self.s.get('cloud_zdr'): body['provider']['zdr'] = True
         if self.s.get('cloud_reasoning_effort') == 'none': body['reasoning'] = {'enabled': False}
+        tier = self.s.get('cloud_service_tier')
+        if tier and tier != 'default': body['service_tier'] = tier
         last = None
         for attempt in range(3):
             t0 = time.time()
             try:
-                with self._client() as c:
+                with self._client(timeout) as c:
                     r = c.post('/chat/completions', json=body)
             except httpx.TimeoutException as e:
-                last = CloudError(f'雲端請求逾時（{self.s.get("cloud_timeout_s")}s）', 'timeout', str(e)); time.sleep(2); continue
+                last = CloudError(f'雲端請求逾時（{timeout or self.s.get("cloud_timeout_s")}s）', 'timeout', str(e)); time.sleep(2); continue
             except httpx.HTTPError as e:
                 last = CloudError(f'連線失敗：{e}', 'network', str(e)); time.sleep(2); continue
             if r.status_code == 200:
@@ -211,7 +213,7 @@ class CloudEngine:
                     model=self.s.get('cloud_model'), key_name=self.s.get('cloud_key_name'),
                     key_last4=(self.s.api_key[-4:] if self.s.api_key else None), key_source=self.s.key_source,
                     zdr=bool(self.s.get('cloud_zdr')), data_collection=self.s.get('cloud_data_collection'),
-                    base_url=self.s.get('cloud_base_url'))
+                    service_tier=self.s.get('cloud_service_tier'), base_url=self.s.get('cloud_base_url'))
 
 
 # ── 把雲端輸出變成與地端相同 schema 的 fields ───────────────────────────
@@ -222,6 +224,7 @@ def build_fields(passes, tpl, keys, crops, prev_fields=None):
        共識 + 欄位約束 + 影像訊號 三者制衡；不確定就標記，不硬選。"""
     fields = dict(prev_fields or {})
     raws = [p['raw'] for p in passes]
+    reads_cb = all(p.get('reads_checkbox', True) for p in passes)
     for k in keys:
         roi = tpl.rois[k]; t = roi['type']
         c, cov = crops.get(k, (None, 0.0))
@@ -232,6 +235,12 @@ def build_fields(passes, tpl, keys, crops, prev_fields=None):
         confs = [float((r.get('confidence') or {}).get(k, 1.0) or 0) for r in raws]
         self_conf = round(min(confs), 2) if confs else None
         ent['raw'] = vals; ent['self_conf'] = self_conf
+        if t == 'checkbox' and not reads_cb:
+            # 純 OCR 引擎（Google）讀不出勾選：只用墨跡密度，門檻與地端 src/run.py 相同
+            local_st, ratio = F.checkbox_state(c)
+            ent.update(value=bool(local_st), status='ok', ink=ratio, raw=None, self_conf=None,
+                       confidence=1.0 if (ratio > 0.16 or ratio < 0.05) else 0.5)
+            fields[k] = ent; continue
         if t == 'checkbox':
             local_st, ratio = F.checkbox_state(c)
             model_vals = [bool(v) for v in vals]

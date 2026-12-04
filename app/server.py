@@ -10,11 +10,12 @@ from fastapi.staticfiles import StaticFiles
 
 import subprocess, platform
 from .config import Settings, DATA, ROOT, PROFILES
-from . import formtpl, imaging, scoring, export
+from . import formtpl, imaging, scoring, export, tpledit, keynames, fieldsuggest
 from .store import Store, now_iso
 from .runner import Runner, ENGINE_INFO
 from .engines.local_engine import LocalEngine
 from .engines.cloud_engine import CloudEngine, CloudError
+from .engines.google_engine import DocAIEngine, GoogleError
 
 VERSION = '0.9.0-dev'
 STATIC = Path(__file__).parent / 'static'
@@ -27,16 +28,16 @@ async def no_cache(request: Request, call_next):
     if request.url.path.startswith(('/static', '/api')) or request.url.path == '/':
         resp.headers['Cache-Control'] = 'no-cache'
     return resp
-S: Settings = None; STORE: Store = None; TPLS = []; LOCAL: LocalEngine = None; CLOUD: CloudEngine = None; RUNNER: Runner = None
+S: Settings = None; STORE: Store = None; TPLS = []; LOCAL: LocalEngine = None; CLOUD: CloudEngine = None; DOCAI: DocAIEngine = None; RUNNER: Runner = None
 
 
 def init(profile=None):
-    global S, STORE, TPLS, LOCAL, CLOUD, RUNNER
+    global S, STORE, TPLS, LOCAL, CLOUD, DOCAI, RUNNER
     S = Settings(profile)
     STORE = Store()
     TPLS = formtpl.load_all()
-    LOCAL, CLOUD = LocalEngine(), CloudEngine(S)
-    RUNNER = Runner(STORE, S, TPLS, LOCAL, CLOUD)
+    LOCAL, CLOUD, DOCAI = LocalEngine(), CloudEngine(S), DocAIEngine(S)
+    RUNNER = Runner(STORE, S, TPLS, LOCAL, CLOUD, DOCAI)
     n = STORE.cleanup(int(S.get('retention_days')))
     if n: print(f'[retention] 已刪除 {n} 個超過 {S.get("retention_days")} 天的批次')
     if S.profile in ('local', 'both') and LOCAL.installed:
@@ -45,12 +46,13 @@ def init(profile=None):
 
 
 def engines_allowed():
-    allowed = {'local': ['local'], 'cloud': ['cloud'], 'both': ['local', 'cloud', 'hybrid']}[S.profile]
+    allowed = {'local': ['local'], 'cloud': ['cloud', 'docai'], 'both': ['local', 'cloud', 'hybrid', 'docai']}[S.profile]
     out = []
     for e in allowed:
         info = dict(id=e, **ENGINE_INFO[e])
         if e == 'local':   info.update(available=LOCAL.installed, reason=LOCAL.why_unavailable(), state=LOCAL.state)
         elif e == 'cloud': info.update(available=CLOUD.installed, reason=CLOUD.why_unavailable(), model=S.get('cloud_model'))
+        elif e == 'docai': info.update(available=DOCAI.installed, reason=DOCAI.why_unavailable(), model=DOCAI.model_label())
         else:              info.update(available=LOCAL.installed and CLOUD.installed,
                                        reason=LOCAL.why_unavailable() or CLOUD.why_unavailable(), state=LOCAL.state, model=S.get('cloud_model'))
         out.append(info)
@@ -67,8 +69,9 @@ def status():
     jobs = STORE.list_jobs()
     return dict(version=VERSION, profile=S.profile,
                 profile_label={'local': '地端版', 'cloud': '雲端版', 'both': '評測版（地端＋雲端）'}[S.profile],
-                engines=engines_allowed(), local=LOCAL.public(), cloud=CLOUD.public(), settings=S.public(),
+                engines=engines_allowed(), local=LOCAL.public(), cloud=CLOUD.public(), docai=DOCAI.public(), settings=S.public(),
                 templates=[dict(id=t.id, name=t.name, version=t.version) for t in TPLS],
+                review_tags=scoring.TAGS,
                 running={k: v for k, v in RUNNER.current.items()},
                 counts=dict(jobs=len(jobs), records=sum(len(j['records']) for j in jobs),
                             need_review=sum(j['totals'].get('needs_review', 0) for j in jobs)),
@@ -76,7 +79,7 @@ def status():
 
 @app.get('/api/templates')
 def templates():
-    return [t.public() for t in TPLS]
+    return [t.public() | dict(samples=len(tpledit.template_samples(t.id))) for t in TPLS]
 
 @app.get('/api/settings')
 def get_settings():
@@ -93,6 +96,15 @@ def cloud_key():
     try: return dict(ok=True, **CLOUD.check_key())
     except CloudError as e: return dict(ok=False, error=str(e), kind=e.kind)
     except Exception as e: return dict(ok=False, error=f'{type(e).__name__}: {e}', kind='error')
+
+@app.get('/api/docai/check')
+def docai_check():
+    """只取得／刷新 ADC token，不呼叫任何計費 API。"""
+    try:
+        DOCAI._auth_headers()
+        return dict(ok=True, processor=S.get('docai_processor'), quota_project=S.get('docai_quota_project'))
+    except GoogleError as e: return dict(ok=False, error=str(e), kind=e.kind)
+    except Exception as e: return dict(ok=False, error=f'{type(e).__name__}', kind='error')
 
 @app.get('/api/cloud/models')
 def cloud_models():
@@ -132,13 +144,49 @@ def _stage(job, items):
             skipped.append(f'{filename}: {e}')
     job['progress']['total'] = len(job['records']); job['skipped'] = skipped
 
-def _new_job(engine, privacy, passes, blind, name, **extra):
+def _resolve_templates(sel):
+    """批次的模板選擇 → (候選模板 id 清單, 法會)。一個批次只處理一場法會：
+         'event:<鍵>' = 該法會所有現行模板（各版本間自動判斷）；
+         '<模板 id>'  = 只用這一個模板（必須是現行版）。
+       不再有「全部模板逐一嘗試」：別場法會的表格線幾乎一樣，混在一起只會互相誤收。"""
+    sel = (sel or '').strip()
+    if not sel: raise HTTPException(400, '請先選擇這批表單屬於哪一場法會')
+    if sel.startswith('form:'): raise HTTPException(400, '已改為依法會選擇模板，請重新選擇法會')
+    if sel.startswith('event:'):
+        key = sel[6:]
+        ts = [t for t in TPLS if t.active and t.event_key == key]
+        if not ts: raise HTTPException(400, f'找不到這場法會的現行模板：{key.replace("|", " ").strip()}')
+        return [t.id for t in ts], formtpl.event_label(ts[0].event)
+    t = next((t for t in TPLS if t.id == sel), None)
+    if not t: raise HTTPException(400, f'找不到模板：{sel}')
+    if not t.active: raise HTTPException(400, f'模板 {t.id} 已被 {t.data.get("superseded_by") or "新版"} 取代，請改選新版')
+    return [t.id], formtpl.event_label(t.event) or t.name
+
+def _rerun_sel(src):
+    """舊批次（法會必選之前建立的）沒有法會：從它成功紀錄實際對上的模板推回來。"""
+    sel = src.get('template_sel') or ''
+    if sel and not sel.startswith('form:'): return sel
+    used = {r.get('template_id') for r in STORE.list_recs(src['id']) if r.get('status') == 'OK'}
+    ts = [t for t in TPLS if t.id in used]
+    keys = {t.event_key for t in ts}
+    if len(keys) == 1 and None not in keys:
+        key = keys.pop()
+        return f'event:{key}' if any(t.active and t.event_key == key for t in TPLS) else ''
+    if len(ts) == 1: return ts[0].id
+    return ''
+
+def _job_model(engine):
+    return {'local': 'OvisOCR2', 'docai': DOCAI.model_label()}.get(engine) or S.get('cloud_model')
+
+def _new_job(engine, privacy, passes, blind, name, template='', **extra):
     _check_engine(engine)
+    template_ids, event = _resolve_templates(template)
     if privacy not in ('standard', 'strict'): privacy = 'standard'
     if engine == 'hybrid': privacy = 'strict'
     return STORE.new_job(engine=engine, privacy=privacy, passes=max(1, min(3, int(passes))), blind=bool(blind),
                          name=(name or '').strip() or f'{ENGINE_INFO[engine]["short"]} {time.strftime("%m/%d %H:%M")}',
-                         model=S.get('cloud_model') if engine != 'local' else 'OvisOCR2', **extra)
+                         model=_job_model(engine),
+                         template_sel=(template or '').strip(), template_ids=template_ids, event=event, **extra)
 
 def _finish_create(job):
     if not job['records']:
@@ -148,8 +196,8 @@ def _finish_create(job):
 
 @app.post('/api/jobs')
 async def create_job(files: List[UploadFile] = File(...), engine: str = Form('local'), privacy: str = Form('standard'),
-                     passes: int = Form(2), blind: bool = Form(False), name: str = Form('')):
-    job = _new_job(engine, privacy, passes, blind, name, source='upload')
+                     passes: int = Form(2), blind: bool = Form(False), name: str = Form(''), template: str = Form('')):
+    job = _new_job(engine, privacy, passes, blind, name, template=template, source='upload')
     items = [(up.filename, await up.read()) for up in files]
     _stage(job, items)
     return _finish_create(job)
@@ -195,7 +243,7 @@ def create_job_from_folder(body: dict = Body(...)):
     p, files, other = _list_folder(body.get('path', ''), bool(body.get('recursive', True)))
     if not files: raise HTTPException(400, f'資料夾內沒有支援的影像／PDF：{p}')
     job = _new_job(body.get('engine', 'local'), body.get('privacy', 'standard'), body.get('passes', 2), body.get('blind', False),
-                   body.get('name') or p.name, source='folder', folder=str(p))
+                   body.get('name') or p.name, template=body.get('template', ''), source='folder', folder=str(p))
     _stage(job, [(str(f.relative_to(p)), f.read_bytes()) for f in files])
     return _finish_create(job)
 
@@ -206,9 +254,12 @@ def rerun_job(jid: str, body: dict = Body(...)):
     engine = body.get('engine', src['engine']); _check_engine(engine)
     privacy = body.get('privacy', src.get('privacy', 'standard'))
     if engine == 'hybrid': privacy = 'strict'
+    template = body.get('template') or _rerun_sel(src)
+    template_ids, event = _resolve_templates(template)
     job = STORE.new_job(engine=engine, privacy=privacy, passes=int(body.get('passes', src.get('passes', 2))), blind=bool(body.get('blind', False)),
                         name=(body.get('name') or f'{src.get("name")} → {ENGINE_INFO[engine]["short"]}'),
-                        model=S.get('cloud_model') if engine != 'local' else 'OvisOCR2', rerun_of=jid)
+                        model=_job_model(engine), rerun_of=jid,
+                        template_sel=template, template_ids=template_ids, event=event)
     staged = STORE.job_dir(job['id']) / 'staged'; staged.mkdir(parents=True, exist_ok=True)
     for r in STORE.list_recs(jid):
         if r.get('status') != 'OK': continue
@@ -244,7 +295,7 @@ def _rec_summary(r):
                 needs_review=r.get('needs_review'), confirmed=bool((r.get('review') or {}).get('confirmed')),
                 flags=len(r.get('flags') or []), cost_usd=(r.get('cloud') or {}).get('cost_usd'),
                 date=e and e['date_roc'], amount=e and e['amount'], name1=e and e['values'].get('name1'),
-                neitan=e and e['neitan'])
+                neitan=e and e['neitan'], other_event=r.get('other_event'))
 
 @app.delete('/api/jobs/{jid}')
 def delete_job(jid: str):
@@ -290,9 +341,11 @@ def put_review(jid: str, rid: str, body: dict = Body(...)):
     changed = []
     for k, v in values.items():
         f = r['fields'].get(k)
-        if not f: continue
+        if not f or v == scoring.ILL: continue   # 標為無法辨識不算「修正」，另存於 illegible
         if scoring.norm(v, f['type']) != scoring.norm(f.get('value'), f['type']): changed.append(k)
-    r['review'] = dict(confirmed=bool(body.get('confirmed')), values=values, changed=changed,
+    illegible = [k for k, v in values.items() if v == scoring.ILL and k in r['fields']]
+    tags = scoring.clean_tags(body.get('tags'), r['fields'])
+    r['review'] = dict(confirmed=bool(body.get('confirmed')), values=values, changed=changed, illegible=illegible, tags=tags,
                        by=(body.get('reviewer') or '').strip()[:40], at=now_iso())
     STORE.save_rec(r)
     j = STORE.get_job(jid); STORE.recount(j)
@@ -363,6 +416,208 @@ def export_preview(jobs: str = '', scope: str = 'all'):
         elif scope == 'ok': recs = [r for r in recs if r.get('status') == 'OK']
         rows += export.rows_for(j, recs)
     return dict(columns=export.COLS, rows=rows[:200], total=len(rows))
+
+# ── 模板編輯器 ─────────────────────────────────────────────
+# 寫入 template/ 會改變所有人的辨識結果，故需管理權限：設了 OCR_ADMIN_TOKEN 就要帶
+# X-Admin-Token 標頭；沒設則只接受本機連線（預設 --host 127.0.0.1）。
+_LOOPBACK = {'127.0.0.1', '::1', 'localhost'}
+
+def _admin(request: Request):
+    tok = os.environ.get('OCR_ADMIN_TOKEN')
+    if tok:
+        if request.headers.get('x-admin-token') != tok: raise HTTPException(403, '需要管理權限（X-Admin-Token）')
+    elif (request.client.host if request.client else '') not in _LOOPBACK:
+        raise HTTPException(403, '模板編輯只限本機操作；遠端使用請設定 OCR_ADMIN_TOKEN')
+
+def _tpl(tid):
+    t = next((t for t in TPLS if t.id == tid), None)
+    if not t: raise HTTPException(404, f'找不到模板：{tid}')
+    return t
+
+def _draft_call(fn, *a, **kw):
+    try: return fn(*a, **kw)
+    except KeyError: raise HTTPException(404, '找不到草稿')
+    except tpledit.EditError as e: raise HTTPException(400, str(e))
+
+async def _pages(files, page=0):
+    """上傳檔 → [(頁名, 影像)]；page>0 只取該頁（PDF 第幾頁，從 1 起）。"""
+    out = []
+    for f in files:
+        try: pages = imaging.decode_upload(f.filename or 'x.png', await f.read())
+        except Exception as e: raise HTTPException(400, f'{f.filename}: 無法讀取（{e}）')
+        out += [p for p in pages if p[1] is not None]
+    if page: out = out[page - 1:page]
+    if not out: raise HTTPException(400, '沒有可用的影像頁')
+    return out
+
+def _reload_templates():
+    TPLS[:] = formtpl.load_all()          # 原地替換：Runner 持有同一個 list
+
+@app.get('/api/tpl-catalog')
+def tpl_catalog():
+    return tpledit.catalog(TPLS)
+
+@app.post('/api/tpl-keys/suggest')
+def tpl_keys_suggest(body: dict = Body(...)):
+    """依標籤建議 key。body: {rois: {目前 key: {label, type}}, terms?: {中文詞: 片段}（臨時，不存檔）}。"""
+    rois = body.get('rois') or {}
+    if not isinstance(rois, dict): raise HTTPException(400, 'rois 必須是物件')
+    return dict(results=keynames.suggest(rois, TPLS, body.get('terms') or {}))
+
+@app.get('/api/tpl-keys/terms')
+def tpl_keys_terms():
+    return [dict(term=k, frag=f, source=s) for k, (f, s) in sorted(keynames.vocabulary(TPLS).items())]
+
+@app.put('/api/tpl-keys/terms')
+def tpl_keys_terms_put(request: Request, body: dict = Body(...)):
+    """存使用者命名的詞：{中文詞: 片段}，片段空字串＝刪除。"""
+    _admin(request)
+    try: keynames.save_terms({str(k): str(v or '').strip() for k, v in (body.get('terms') or {}).items()})
+    except ValueError as e: raise HTTPException(400, str(e))
+    return tpl_keys_terms()
+
+@app.get('/api/events')
+def events():
+    """新批次可選的法會：每場法會列出它的現行模板。未標法會的現行模板另列，選不到、需先補上。"""
+    ev = {}
+    for t in TPLS:
+        if not t.active or not t.event_key: continue
+        e = ev.setdefault(t.event_key, dict(key=t.event_key, label=formtpl.event_label(t.event), event=t.event, templates=[]))
+        e['templates'].append(dict(id=t.id, name=t.name, version=t.version, samples=len(tpledit.template_samples(t.id))))
+    out = sorted(ev.values(), key=lambda e: (-e['event']['year'], e['event']['type'], e['event'].get('session', '')))
+    return dict(events=out, untagged=[dict(id=t.id, name=t.name, version=t.version) for t in TPLS if t.active and not t.event_key])
+
+@app.put('/api/templates/{tid}/event')
+def tpl_set_event(tid: str, request: Request, body: dict = Body(...)):
+    _admin(request); _tpl(tid)
+    ev = _draft_call(tpledit.set_template_event, tid, body, TPLS)
+    _reload_templates()
+    return dict(event=ev, event_key=formtpl.event_key(ev), event_label=formtpl.event_label(ev))
+
+@app.get('/api/templates/{tid}/samples')
+def tpl_samples(tid: str):
+    _tpl(tid); return dict(samples=tpledit.template_samples(tid))
+
+@app.post('/api/templates/{tid}/samples')
+async def tpl_add_samples(tid: str, request: Request, files: List[UploadFile] = File(...)):
+    _admin(request); t = _tpl(tid)
+    return dict(results=tpledit.add_template_samples(t, await _pages(files)))
+
+@app.get('/api/templates/{tid}/samples/{name}')
+def tpl_sample_file(tid: str, name: str):
+    _tpl(tid); p = _draft_call(tpledit.safe_sample_path, tpledit.SAMPLES / tid, name)
+    if not p.exists(): raise HTTPException(404)
+    return FileResponse(p)
+
+@app.delete('/api/templates/{tid}/samples/{name}')
+def tpl_delete_sample(tid: str, name: str, request: Request):
+    _admin(request); _tpl(tid)
+    _draft_call(tpledit.delete_sample, _draft_call(tpledit.safe_sample_path, tpledit.SAMPLES / tid, name))
+    return dict(ok=True)
+
+@app.get('/api/tpl-drafts')
+def drafts_list():
+    return tpledit.list_drafts()
+
+@app.post('/api/tpl-drafts')
+async def drafts_create(request: Request, file: UploadFile = File(...), base: str = Form(''), supersede: bool = Form(False),
+                        page: int = Form(1), name: str = Form(''), event_type: str = Form(''), event_year: str = Form(''),
+                        event_session: str = Form('')):
+    """上傳一張樣本頁（最好空白表）建立草稿。base=起始模板 id；supersede=true 表示這是 base 的新版
+       （發佈後 base 停用）；否則是新法會／新年度的表，識別區要重新框。"""
+    _admin(request)
+    b = _tpl(base) if base else None
+    if supersede and not b: raise HTTPException(400, '取代舊版需要指定起始模板')
+    if b and supersede and not b.active: raise HTTPException(400, f'{b.id} 已停用，不能再被取代')
+    (_, img), = await _pages([file], max(1, page))
+    year = int(event_year) if event_year.strip().isdigit() else None
+    d = _draft_call(tpledit.create, img, base=b, supersedes=b if supersede else None,
+                    event=dict(type=event_type.strip(), year=year, session=event_session.strip()), name=name.strip())
+    return tpledit.public(d)
+
+@app.get('/api/tpl-drafts/{did}')
+def drafts_get(did: str):
+    d = _draft_call(tpledit.load, did)
+    err, warn = tpledit.lint(d['template'], TPLS, for_publish=True)
+    return tpledit.public(d) | dict(lint_errors=err, warnings=warn)
+
+@app.get('/api/tpl-drafts/{did}/image')
+def drafts_image(did: str):
+    _draft_call(tpledit.load, did)
+    return FileResponse(tpledit.DRAFTS / did / 'ref.png')
+
+@app.put('/api/tpl-drafts/{did}')
+def drafts_update(did: str, request: Request, body: dict = Body(...)):
+    _admin(request)
+    d, err, warn = _draft_call(tpledit.update, did, body, TPLS)
+    return tpledit.public(d) | dict(lint_errors=err, warnings=warn)
+
+@app.post('/api/tpl-drafts/{did}/anchor')
+def drafts_anchor(did: str, request: Request, body: dict = Body(...)):
+    """body: {x0, x1, rows:[y...], unit_row: y, opts?: {min_rows, snap_tol, outer_alts, above_lines}}（參考影像像素）"""
+    _admin(request)
+    try: args = (float(body['x0']), float(body['x1']), list(body['rows']), float(body['unit_row']))
+    except (KeyError, TypeError, ValueError): raise HTTPException(400, '需要 x0、x1、rows、unit_row')
+    return tpledit.public(_draft_call(tpledit.set_anchor, did, *args, opts=body.get('opts')))
+
+@app.post('/api/tpl-drafts/{did}/samples')
+async def drafts_add_samples(did: str, request: Request, files: List[UploadFile] = File(...)):
+    _admin(request); _draft_call(tpledit.load, did)
+    return dict(results=_draft_call(tpledit.add_draft_samples, did, await _pages(files)))
+
+@app.get('/api/tpl-drafts/{did}/samples/{name}')
+def drafts_sample_file(did: str, name: str):
+    _draft_call(tpledit.load, did)
+    p = _draft_call(tpledit.safe_sample_path, tpledit.DRAFTS / did / 'samples', name)
+    if not p.exists(): raise HTTPException(404)
+    return FileResponse(p)
+
+@app.delete('/api/tpl-drafts/{did}/samples/{name}')
+def drafts_delete_sample(did: str, name: str, request: Request):
+    _admin(request); _draft_call(tpledit.load, did)
+    _draft_call(tpledit.delete_sample, _draft_call(tpledit.safe_sample_path, tpledit.DRAFTS / did / 'samples', name))
+    return dict(ok=True)
+
+@app.get('/api/tpl-ai/engines')
+def tpl_ai_engines():
+    """「AI 建議欄位」可用的模型：雲端（OpenRouter）與本機 Ollama。"""
+    import httpx
+    base, model = S.get('ollama_base_url'), S.get('ollama_model')
+    try:
+        tags = [m.get('name') for m in httpx.get(base.rstrip('/') + '/api/tags', timeout=2).json().get('models', [])]
+        ol = None if model in tags or f'{model}:latest' in tags else f'Ollama 沒有模型 {model}（ollama pull {model}）'
+    except Exception:
+        ol = f'連不到本機 Ollama（{base}）'
+    strict = S.get('privacy_level') == 'strict'
+    cw = '此設定檔（--engine local）不使用雲端' if S.profile == 'local' else CLOUD.why_unavailable()
+    if not cw and strict: cw = '隱私等級為「強化」：整頁影像不外送'
+    return dict(cloud=dict(model=S.get('cloud_model'), unavailable=cw, zdr=bool(S.get('cloud_zdr'))),
+                ollama=dict(model=model, unavailable=ol))
+
+@app.post('/api/tpl-drafts/{did}/ai-suggest')
+def drafts_ai_suggest(did: str, request: Request, body: dict = Body(...)):
+    """AI 建議其餘欄位（只送遮蔽後的參考影像）。body: {engine: cloud|ollama}。不改草稿，只回傳建議。"""
+    _admin(request)
+    try: return _draft_call(fieldsuggest.suggest, did, TPLS, S, None if S.profile == 'local' else CLOUD, body.get('engine') or 'cloud')
+    except fieldsuggest.SuggestError as e: raise HTTPException(400, str(e))
+    except CloudError as e: raise HTTPException(502, str(e))
+
+@app.post('/api/tpl-drafts/{did}/test')
+def drafts_test(did: str, request: Request):
+    _admin(request)
+    return _draft_call(tpledit.run_test, did, TPLS)
+
+@app.post('/api/tpl-drafts/{did}/publish')
+def drafts_publish(did: str, request: Request, body: dict = Body(...)):
+    _admin(request)
+    if any(RUNNER.current.values()): raise HTTPException(409, '有批次執行中，請等它結束再發佈（避免同一批次前後用到不同模板集）')
+    res = _draft_call(tpledit.publish, did, (body.get('id') or '').strip(), TPLS)
+    _reload_templates()
+    return res
+
+@app.delete('/api/tpl-drafts/{did}')
+def drafts_delete(did: str, request: Request):
+    _admin(request); _draft_call(tpledit.delete, did); return dict(ok=True)
 
 # ── 清除 ───────────────────────────────────────────────────
 @app.post('/api/purge')

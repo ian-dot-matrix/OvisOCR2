@@ -92,6 +92,7 @@ class Store:
         t = job['totals']
         t['needs_review'] = sum(1 for r in recs if r.get('status') == 'OK' and r.get('needs_review') and not (r.get('review') or {}).get('confirmed'))
         t['rejected']     = sum(1 for r in recs if r.get('status') == 'REJECTED')
+        t['other_event']  = sum(1 for r in recs if r.get('status') == 'REJECTED' and r.get('other_event'))
         t['confirmed']    = sum(1 for r in recs if (r.get('review') or {}).get('confirmed'))
         t['errors']       = sum(1 for r in recs if r.get('status') == 'ERROR')
         t['cost_usd']     = round(sum((r.get('cloud') or {}).get('cost_usd', 0) for r in recs), 6)

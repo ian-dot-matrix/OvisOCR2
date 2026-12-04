@@ -1,0 +1,29 @@
+# 內壇樂捐表 OCR — 依目前 .venv（Python 3.12, macOS arm64）驗證過可跑的版本鎖定。
+# 完整安裝：pip install -r requirements.txt
+# 個別引擎的必要子集見 README「應用程式」表格。
+
+# --- 地端模型（src/engine.py，MPS 推論）---
+torch==2.14.0
+torchvision==0.29.0
+transformers==5.16.1          # 原生支援 Qwen3_5ForConditionalGeneration，低於此版本會載入失敗
+accelerate==1.14.0
+huggingface_hub==1.30.0       # 下載 models/OvisOCR2 權重用
+pillow==12.3.0
+opencv-python==5.0.0.93
+numpy==2.5.3
+opencc-python-reimplemented==0.1.7   # 簡體轉正體 s2twp
+
+# --- 應用程式層（app/，FastAPI 網頁）---
+fastapi==0.141.1
+uvicorn==0.52.4
+python-multipart==0.0.32      # 上傳表單解析
+pydantic==2.13.5
+python-dotenv==1.2.3          # 讀 .env 的 OPENROUTER_API_KEY
+pymupdf==1.28.2                # PDF 逐頁轉圖
+pillow-heif==1.7.0             # iPhone HEIC 上傳解碼
+
+# --- 雲端引擎（app/engines/cloud_engine.py，OpenRouter）---
+httpx==0.28.1
+
+# --- Google OCR 引擎（app/engines/google_engine.py：Vision 用 API 金鑰、Document AI 用 ADC）---
+google-auth==2.62.0            # 只用來取得／刷新 ADC token；呼叫本身走 httpx REST，不需 google-cloud-* SDK

@@ -13,7 +13,8 @@ def parse(t, raw, roi):
     elif t == 'cjk_num': return F.parse_cjk_num(raw)
     elif t == 'digits':  return F.parse_digits(raw)
     elif t == 'roc_id':  return F.parse_roc_id(raw)
-    elif t == 'serial':  return F.parse_serial(raw)
+    elif t == 'money':   return F.parse_money(raw)
+    elif t == 'serial':  return F.parse_serial(raw, n=roi.get('serial_len', F.SERIAL_LEN))
     v = F.to_trad(F._clean(raw, first_line=True)) or None
     return (v, 'ok' if v else 'empty')
 

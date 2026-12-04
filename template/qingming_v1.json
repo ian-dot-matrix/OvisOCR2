@@ -1,0 +1,805 @@
+{
+ "name": "靈鷲山-清明懷恩大法會認捐表(2026)",
+ "version": "v1",
+ "note": "單一印刷版：綠色「超渡牌位」橫幅、消災功德主 10 格。 座標系: u=(x-表左)/表寬, v=(y-表上緣)/(緣金總額列下緣-表上緣)",
+ "anchor": {
+  "aspect": 0.84077,
+  "row_v": [
+   0.0,
+   0.064516,
+   0.132674,
+   0.173257,
+   0.237253,
+   0.309053,
+   0.403746,
+   0.48231,
+   0.523933,
+   0.60718,
+   0.691467,
+   0.727888,
+   0.780957,
+   0.834027,
+   0.885536,
+   0.940687,
+   1.0,
+   1.067638,
+   1.131634,
+   1.200832,
+   1.277836,
+   1.355879,
+   1.417274,
+   1.504162
+  ],
+  "min_rows": 20,
+  "snap_tol": 0.008,
+  "outer_alts": true
+ },
+ "ref_image": "p03.jpeg",
+ "rois": {
+  "serial_no": {
+   "u1": 0.700787,
+   "v1": -0.177419,
+   "u2": 1.033246,
+   "v2": -0.036941,
+   "type": "digits",
+   "label": "認捐表編號",
+   "max_new": 8,
+   "range": [
+    1,
+    99999
+   ]
+  },
+  "front_no": {
+   "u1": 0.02056,
+   "v1": -0.101977,
+   "u2": 0.254593,
+   "v2": -0.063476,
+   "type": "freetext",
+   "label": "前端報名編號",
+   "max_new": 24,
+   "optional": true
+  },
+  "fill_month": {
+   "u1": 0.890639,
+   "v1": -0.047347,
+   "u2": 0.916448,
+   "v2": -0.001041,
+   "type": "digits",
+   "label": "填表日期-月",
+   "max_new": 6,
+   "range": [
+    1,
+    12
+   ]
+  },
+  "fill_day": {
+   "u1": 0.937008,
+   "v1": -0.047347,
+   "u2": 0.98294,
+   "v2": -0.001041,
+   "type": "digits",
+   "label": "填表日期-日",
+   "max_new": 6,
+   "range": [
+    1,
+    31
+   ]
+  },
+  "xz_name_1": {
+   "u1": 0.155731,
+   "v1": 0.002601,
+   "u2": 0.309274,
+   "v2": 0.061915,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災功德主1",
+   "strip_prefix": "1"
+  },
+  "xz_name_2": {
+   "u1": 0.314086,
+   "v1": 0.002601,
+   "u2": 0.476378,
+   "v2": 0.061915,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災功德主2",
+   "strip_prefix": "2"
+  },
+  "xz_name_3": {
+   "u1": 0.48119,
+   "v1": 0.002601,
+   "u2": 0.64217,
+   "v2": 0.061915,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災功德主3",
+   "strip_prefix": "3"
+  },
+  "xz_name_4": {
+   "u1": 0.646982,
+   "v1": 0.002601,
+   "u2": 0.825022,
+   "v2": 0.061915,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災功德主4",
+   "strip_prefix": "4"
+  },
+  "xz_name_5": {
+   "u1": 0.829834,
+   "v1": 0.002601,
+   "u2": 0.997813,
+   "v2": 0.061915,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災功德主5",
+   "strip_prefix": "5"
+  },
+  "xz_name_6": {
+   "u1": 0.155731,
+   "v1": 0.067118,
+   "u2": 0.309274,
+   "v2": 0.130073,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災功德主6",
+   "strip_prefix": "6"
+  },
+  "xz_name_7": {
+   "u1": 0.314086,
+   "v1": 0.067118,
+   "u2": 0.476378,
+   "v2": 0.130073,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災功德主7",
+   "strip_prefix": "7"
+  },
+  "xz_name_8": {
+   "u1": 0.48119,
+   "v1": 0.067118,
+   "u2": 0.64217,
+   "v2": 0.130073,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災功德主8",
+   "strip_prefix": "8"
+  },
+  "xz_name_9": {
+   "u1": 0.646982,
+   "v1": 0.067118,
+   "u2": 0.825022,
+   "v2": 0.130073,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災功德主9",
+   "strip_prefix": "9"
+  },
+  "xz_name_10": {
+   "u1": 0.829834,
+   "v1": 0.067118,
+   "u2": 0.997813,
+   "v2": 0.130073,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災功德主10",
+   "strip_prefix": "10"
+  },
+  "cd_zuxian": {
+   "u1": 0.012248,
+   "v1": 0.190427,
+   "u2": 0.036308,
+   "v2": 0.218522,
+   "type": "checkbox",
+   "label": "超渡-氏歷代祖先"
+  },
+  "cd_zuxian_name": {
+   "u1": 0.040245,
+   "v1": 0.17898,
+   "u2": 0.153981,
+   "v2": 0.234131,
+   "type": "freetext",
+   "label": "超渡-歷代祖先姓氏",
+   "max_new": 8,
+   "optional": true,
+   "pii": "name"
+  },
+  "cd_zuxian_yang": {
+   "u1": 0.713911,
+   "v1": 0.176379,
+   "u2": 0.99825,
+   "v2": 0.234131,
+   "type": "person",
+   "max_new": 32,
+   "optional": true,
+   "pii": "name",
+   "label": "超渡-歷代祖先-陽上人"
+  },
+  "cd_wangsheng": {
+   "u1": 0.012248,
+   "v1": 0.240375,
+   "u2": 0.036308,
+   "v2": 0.268991,
+   "type": "checkbox",
+   "label": "超渡-往生者"
+  },
+  "cd_wangsheng_txt": {
+   "u1": 0.14217,
+   "v1": 0.240375,
+   "u2": 0.625547,
+   "v2": 0.305931,
+   "type": "person",
+   "max_new": 32,
+   "optional": true,
+   "pii": "name",
+   "label": "超渡-往生者姓名"
+  },
+  "cd_wangsheng_yang": {
+   "u1": 0.713911,
+   "v1": 0.240375,
+   "u2": 0.99825,
+   "v2": 0.305931,
+   "type": "person",
+   "max_new": 32,
+   "optional": true,
+   "pii": "name",
+   "label": "超渡-往生者-陽上人"
+  },
+  "cd_dijizhu": {
+   "u1": 0.011811,
+   "v1": 0.311655,
+   "u2": 0.036308,
+   "v2": 0.340271,
+   "type": "checkbox",
+   "label": "超渡-地基主"
+  },
+  "cd_dijizhu_addr": {
+   "u1": 0.221785,
+   "v1": 0.312175,
+   "u2": 0.625547,
+   "v2": 0.400624,
+   "type": "freetext",
+   "label": "超渡-地基主地址",
+   "max_new": 64,
+   "optional": true,
+   "pii": "name"
+  },
+  "cd_dijizhu_addr2": {
+   "u1": 0.03937,
+   "v1": 0.353278,
+   "u2": 0.221785,
+   "v2": 0.400624,
+   "type": "freetext",
+   "label": "超渡-地基主地址(標籤下方)",
+   "max_new": 32,
+   "optional": true,
+   "pii": "name"
+  },
+  "cd_dijizhu_yang": {
+   "u1": 0.713911,
+   "v1": 0.312175,
+   "u2": 0.99825,
+   "v2": 0.400624,
+   "type": "person",
+   "max_new": 32,
+   "optional": true,
+   "pii": "name",
+   "label": "超渡-地基主-陽上人"
+  },
+  "cd_yuanqin": {
+   "u1": 0.011811,
+   "v1": 0.426119,
+   "u2": 0.036308,
+   "v2": 0.454214,
+   "type": "checkbox",
+   "label": "超渡-冤親債主"
+  },
+  "cd_yuanqin_yang": {
+   "u1": 0.28084,
+   "v1": 0.406868,
+   "u2": 0.99825,
+   "v2": 0.479188,
+   "type": "person",
+   "max_new": 32,
+   "optional": true,
+   "pii": "name",
+   "label": "超渡-冤親債主-陽上人"
+  },
+  "zz_amt": {
+   "u1": 0.145232,
+   "v1": 0.527055,
+   "u2": 0.28084,
+   "v2": 0.604579,
+   "type": "money",
+   "label": "贊助法會-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "zz_donor": {
+   "u1": 0.285652,
+   "v1": 0.527055,
+   "u2": 0.475941,
+   "v2": 0.604579,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "贊助法會-功德主"
+  },
+  "ds_count": {
+   "u1": 0.0035,
+   "v1": 0.626431,
+   "u2": 0.03937,
+   "v2": 0.683663,
+   "type": "digits",
+   "label": "大士燄口-數量",
+   "max_new": 6,
+   "range": [
+    1,
+    99
+   ],
+   "optional": true
+  },
+  "ds_amt": {
+   "u1": 0.145232,
+   "v1": 0.609781,
+   "u2": 0.28084,
+   "v2": 0.688866,
+   "type": "money",
+   "label": "大士燄口-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "ds_donor": {
+   "u1": 0.285652,
+   "v1": 0.609781,
+   "u2": 0.475941,
+   "v2": 0.688866,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "大士燄口-功德主"
+  },
+  "hg_amt": {
+   "u1": 0.145232,
+   "v1": 0.730489,
+   "u2": 0.28084,
+   "v2": 0.778356,
+   "type": "money",
+   "label": "供花果-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "hg_donor": {
+   "u1": 0.285652,
+   "v1": 0.730489,
+   "u2": 0.474628,
+   "v2": 0.778356,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "供花果-功德主"
+  },
+  "dz_amt": {
+   "u1": 0.145232,
+   "v1": 0.783559,
+   "u2": 0.28084,
+   "v2": 0.831426,
+   "type": "money",
+   "label": "打齋-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "dz_donor": {
+   "u1": 0.285652,
+   "v1": 0.783559,
+   "u2": 0.474628,
+   "v2": 0.831426,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "打齋-功德主"
+  },
+  "yk_tang": {
+   "u1": 0.057743,
+   "v1": 0.836629,
+   "u2": 0.07699,
+   "v2": 0.871488,
+   "type": "digits",
+   "label": "燄口-堂數",
+   "max_new": 6,
+   "range": [
+    1,
+    99
+   ],
+   "optional": true
+  },
+  "yk_amt": {
+   "u1": 0.145232,
+   "v1": 0.836629,
+   "u2": 0.28084,
+   "v2": 0.882934,
+   "type": "money",
+   "label": "燄口-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "yk_donor": {
+   "u1": 0.285652,
+   "v1": 0.836629,
+   "u2": 0.474628,
+   "v2": 0.882934,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "燄口-功德主"
+  },
+  "yksx_amt": {
+   "u1": 0.145232,
+   "v1": 0.888137,
+   "u2": 0.28084,
+   "v2": 0.938606,
+   "type": "money",
+   "label": "隨喜燄口-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "yksx_donor": {
+   "u1": 0.285652,
+   "v1": 0.888137,
+   "u2": 0.474628,
+   "v2": 0.938606,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "隨喜燄口-功德主"
+  },
+  "bm_amt": {
+   "u1": 0.646107,
+   "v1": 0.730489,
+   "u2": 0.737533,
+   "v2": 0.778356,
+   "type": "money",
+   "label": "白米贊普-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "bm_donor": {
+   "u1": 0.742345,
+   "v1": 0.730489,
+   "u2": 0.997813,
+   "v2": 0.778356,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "白米贊普-功德主"
+  },
+  "xq_amt": {
+   "u1": 0.646107,
+   "v1": 0.783559,
+   "u2": 0.737533,
+   "v2": 0.831426,
+   "type": "money",
+   "label": "孝親燈-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "xq_donor": {
+   "u1": 0.742345,
+   "v1": 0.783559,
+   "u2": 0.997813,
+   "v2": 0.831426,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "孝親燈-功德主"
+  },
+  "lh_amt": {
+   "u1": 0.646107,
+   "v1": 0.836629,
+   "u2": 0.737533,
+   "v2": 0.882934,
+   "type": "money",
+   "label": "蓮花燈-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "lh_donor": {
+   "u1": 0.742345,
+   "v1": 0.836629,
+   "u2": 0.997813,
+   "v2": 0.882934,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "蓮花燈-功德主"
+  },
+  "gd_amt": {
+   "u1": 0.646107,
+   "v1": 0.888137,
+   "u2": 0.737533,
+   "v2": 0.938606,
+   "type": "money",
+   "label": "供燈-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "gd_donor": {
+   "u1": 0.742345,
+   "v1": 0.888137,
+   "u2": 0.997813,
+   "v2": 0.938606,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "供燈-功德主"
+  },
+  "tot_shiwan": {
+   "u1": 0.239283,
+   "v1": 0.943809,
+   "u2": 0.331146,
+   "v2": 0.997399,
+   "type": "cjk_num",
+   "label": "緣金總額-拾萬位",
+   "max_new": 10
+  },
+  "tot_wan": {
+   "u1": 0.388014,
+   "v1": 0.943809,
+   "u2": 0.480315,
+   "v2": 0.997399,
+   "type": "cjk_num",
+   "label": "緣金總額-萬位",
+   "max_new": 8
+  },
+  "tot_qian": {
+   "u1": 0.510061,
+   "v1": 0.943809,
+   "u2": 0.602362,
+   "v2": 0.997399,
+   "type": "cjk_num",
+   "label": "緣金總額-仟位",
+   "max_new": 8
+  },
+  "tot_bai": {
+   "u1": 0.629484,
+   "v1": 0.943809,
+   "u2": 0.721785,
+   "v2": 0.997399,
+   "type": "cjk_num",
+   "label": "緣金總額-佰位",
+   "max_new": 8
+  },
+  "tot_shi": {
+   "u1": 0.751531,
+   "v1": 0.943809,
+   "u2": 0.841207,
+   "v2": 0.997399,
+   "type": "cjk_num",
+   "label": "緣金總額-拾位",
+   "max_new": 8
+  },
+  "tot_yuan": {
+   "u1": 0.868329,
+   "v1": 0.943809,
+   "u2": 0.930884,
+   "v2": 0.997399,
+   "type": "cjk_num",
+   "label": "緣金總額-元位",
+   "max_new": 8
+  },
+  "donor_name": {
+   "u1": 0.169729,
+   "v1": 1.003122,
+   "u2": 0.373141,
+   "v2": 1.065036,
+   "type": "person",
+   "label": "捐贈者姓名",
+   "max_new": 16,
+   "pii": "name"
+  },
+  "donor_birth": {
+   "u1": 0.377515,
+   "v1": 1.003122,
+   "u2": 0.592738,
+   "v2": 1.065036,
+   "type": "freetext",
+   "label": "捐贈者生日",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  },
+  "id_no": {
+   "u1": 0.687664,
+   "v1": 1.003122,
+   "u2": 0.99825,
+   "v2": 1.065036,
+   "type": "roc_id",
+   "label": "身分證字號",
+   "max_new": 20,
+   "pii": "never",
+   "mask_pad": [
+    0.01,
+    0.05,
+    0.003,
+    0.005
+   ],
+   "mask_to_edge": true
+  },
+  "donor_phone": {
+   "u1": 0.169729,
+   "v1": 1.070239,
+   "u2": 0.99825,
+   "v2": 1.129032,
+   "type": "freetext",
+   "label": "連絡電話",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  },
+  "donor_addr": {
+   "u1": 0.169729,
+   "v1": 1.134235,
+   "u2": 0.99825,
+   "v2": 1.198231,
+   "type": "freetext",
+   "label": "通訊地址",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  },
+  "card_block": {
+   "u1": 0.0,
+   "v1": 1.200832,
+   "u2": 1.0,
+   "v2": 1.504162,
+   "type": "freetext",
+   "label": "信用卡捐款授權書",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  },
+  "service_member": {
+   "u1": 0.118985,
+   "v1": 1.526535,
+   "u2": 0.29615,
+   "v2": 1.575963,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "服務委員"
+  },
+  "service_area": {
+   "u1": 0.297463,
+   "v1": 1.526535,
+   "u2": 0.396763,
+   "v2": 1.575963,
+   "type": "freetext",
+   "label": "服務委員-區",
+   "max_new": 12,
+   "optional": true
+  },
+  "service_branch": {
+   "u1": 0.418635,
+   "v1": 1.526535,
+   "u2": 0.504812,
+   "v2": 1.575963,
+   "type": "freetext",
+   "label": "服務委員-分會",
+   "max_new": 12,
+   "optional": true
+  },
+  "service_phone": {
+   "u1": 0.118985,
+   "v1": 1.576483,
+   "u2": 0.455818,
+   "v2": 1.62539,
+   "type": "freetext",
+   "label": "服務委員行動電話",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  },
+  "receipt_no": {
+   "u1": 0.740157,
+   "v1": 1.57076,
+   "u2": 0.980752,
+   "v2": 1.62539,
+   "type": "serial",
+   "label": "暫收條編號",
+   "max_new": 24,
+   "serial_len": 8,
+   "optional": true
+  }
+ }
+}

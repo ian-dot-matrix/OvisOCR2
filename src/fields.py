@@ -58,6 +58,15 @@ def parse_digits(s, lo=None, hi=None):
     if lo is not None and not (lo <= v <= hi): return (v, 'out_of_range')
     return (v, 'ok')
 
+def parse_money(s):
+    """阿拉伯數字金額（功德金欄）→ int。容許千分位逗號與「元」字；
+       與 parse_digits 不同，'2,500' 是一個數而不是 2；功德金皆為整數元，
+       手寫逗號常被讀成句點，故「.後接恰 3 位」也視為千分位。"""
+    s = _clean(s, first_line=True)
+    m = re.search(r'\d{1,3}(?:[,，.]\d{3})+(?!\d)|\d+', s)
+    if not m: return (None, 'empty' if not s else 'unparsed')
+    return (int(re.sub(r'\D', '', m.group(0))), 'ok')
+
 def parse_roc_id(s):
     s = re.sub(r'[^0-9A-Za-z]', '', _clean(s)).upper()
     m = re.search(r'[A-Z]\d{9}', s)
@@ -74,14 +83,14 @@ def _roc_id_ok(v):
     for i, c in enumerate(v[1:9]): tot += int(c) * (8 - i)
     return (tot + int(v[9])) % 10 == 0
 
-SERIAL_LEN = 10          # 內壇樂捐表原樂捐表編號固定 10 碼
+SERIAL_LEN = 10          # 內壇樂捐表原樂捐表編號固定 10 碼；其他表單由模板 serial_len 指定
 
-def parse_serial(s, optional=False):
+def parse_serial(s, optional=False, n=SERIAL_LEN):
     s = _clean(s)
-    nums = sorted(set(re.findall(r'\d{6,}', s)))
+    nums = sorted(set(re.findall(r'\d{%d,}' % min(6, n), s)))
     if not nums:
         return ([], 'empty')
-    good = [n for n in nums if len(n) == SERIAL_LEN]
+    good = [x for x in nums if len(x) == n]
     if good:
         return (good, 'ok' if len(good) == len(nums) else 'partial_len_mismatch')
     return (nums, 'len_mismatch')

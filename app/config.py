@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC  = ROOT / 'src'
-TEMPLATE_DIR = ROOT / 'template'
+TEMPLATE_DIR = Path(os.environ.get('OCR_TEMPLATE_DIR') or (ROOT / 'template')).resolve()
 MODEL_DIR = ROOT / 'models' / 'OvisOCR2'
 
 try:
@@ -25,10 +25,24 @@ DEFAULTS = dict(
     cloud_data_collection='deny',                 # 排除可能保存資料的供應端
     cloud_require_parameters=True,                # 只用支援 JSON schema 的端點
     cloud_reasoning_effort='low',                 # 辨識是感知任務，低推理即可；可調
+    cloud_service_tier='default',                 # OpenRouter service tier：default／priority（快，貴）／flex（慢，便宜）
     cloud_passes=2,                               # 兩種前處理各讀一次取共識
     cloud_concurrency=3,
     cloud_timeout_s=120,
-    privacy_level='standard',                     # standard: 遮蔽身分證字號；strict: 再遮蔽所有姓名欄
+    # Google OCR 引擎（app/engines/google_engine.py）：只用同步呼叫、影像內嵌 base64，見 shuilu-ocr-fde-guide.md
+    gvision_base_url='https://vision.googleapis.com/v1',
+    gvision_model='builtin/latest',               # 會隨 Google 更新變動；要可重現改 builtin/stable
+    docai_base_url='https://asia-southeast1-documentai.googleapis.com/v1',
+    docai_processor='projects/442363174097/locations/asia-southeast1/processors/a1a1f1972651655c'
+                    '/processorVersions/pretrained-ocr-v2.1.1-2025-01-31',   # 一律指定版本，不用預設的 v1.0
+    docai_quota_project='ljm-shuilu-ocr',
+    docai_language_hints='',                      # 逗號分隔，例 zh-Hant；空 = 不設（A/B 對照用）
+    docai_passes=2,                               # 原圖＋CLAHE 各讀一次；兩讀不一致即送覆核（每讀 US$0.0015）
+    docai_quality_scores=False,                   # 2026-10 實測：此處理器 v2.1.1 開啟會回 400 INVALID_ARGUMENT（指南建議開，但不支援）
+    google_timeout_s=60,
+    ollama_base_url='http://127.0.0.1:11434',     # 模板編輯器「AI 建議欄位」的本機模型（app/fieldsuggest.py）
+    ollama_model='gemma4:e4b',
+    privacy_level='standard',                    # standard: 遮蔽身分證字號；strict: 再遮蔽所有姓名欄
     retention_days=30,
     usd_twd=32.5,
     annual_volume=13000,
@@ -36,6 +50,7 @@ DEFAULTS = dict(
 )
 EDITABLE = set(DEFAULTS) | {'openrouter_api_key'}
 KEY_ENV = 'OPENROUTER_API_KEY'
+VISION_KEY_ENV = 'VISION_API_KEY'
 
 
 class Settings:
@@ -98,6 +113,11 @@ class Settings:
         if os.environ.get(KEY_ENV): return 'env'
         if self._file.get('openrouter_api_key'): return 'file'
         return None
+
+    @property
+    def vision_api_key(self):
+        """Google Vision 金鑰只從環境變數 / .env 讀（不進 settings.json）。"""
+        return os.environ.get(VISION_KEY_ENV) or ''
 
     def public(self):
         d = {k: self.get(k) for k in DEFAULTS}

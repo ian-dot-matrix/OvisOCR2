@@ -7,6 +7,7 @@ from .config import SRC, MODEL_DIR
 
 if str(SRC) not in sys.path: sys.path.insert(0, str(SRC))
 from align import align_auto, crop as roi_crop, AlignError      # noqa: E402
+from rectify import try_rectify, confident                       # noqa: E402
 import fields as F                                              # noqa: E402
 
 IMAGE_EXT = {'.png', '.jpg', '.jpeg', '.webp', '.tif', '.tiff', '.bmp'}
@@ -52,14 +53,35 @@ def decode_upload(filename: str, data: bytes):
 
 
 def align_any(img, templates):
-    """依序嘗試所有已登錄模板；全部失敗才拒收，並保留每個模板的失敗原因。"""
-    errors = []
+    """依序嘗試所有已登錄模板；全部失敗才拒收，並保留每個模板的失敗原因。
+       全部模板對原圖都失敗時，才試一次透視校正（手機斜拍救援），再用校正後的影像
+       整輪重跑同一個迴圈 —— 原圖就能對上的情況完全不會走到這裡。"""
+    errors, hits = [], []
     for t in templates:
         try:
             mapper, diag, img2 = align_auto(img, t.data)
-            return t, mapper, diag, img2
+            hits.append((diag['rows_matched'] / len(t.data['anchor']['row_v']), t, mapper, diag, img2))
         except AlignError as e:
             errors.append(f'{t.version}: {e}')
+    if hits:
+        # 不取「第一個通過的」：列線少的模板（內壇樂捐表 5 條、門檻 3 條）會巧合命中
+        # 別種表單，實測先修法會認捐表有 8/21 張被 neitan_renew_v1 以 3/5 列線接受。
+        # 取列線命中比例最高者；同分時保留原本的模板順序。
+        _, t, mapper, diag, img2 = max(hits, key=lambda h: h[0])
+        return t, mapper, diag, img2
+
+    rectified = try_rectify(img)
+    if rectified is not None:
+        for t in templates:
+            try:
+                mapper, diag, img2 = align_auto(rectified, t.data)
+                if not confident(diag, t.data):
+                    # 見 rectify.confident：校正後僅勉強壓線通過比誠實拒收更危險。
+                    raise AlignError(f"僅 {diag['rows_matched']}/{len(t.data['anchor']['row_v'])} 列線通過，信心不足")
+                diag['perspective_corrected'] = True
+                return t, mapper, diag, img2
+            except AlignError as e:
+                errors.append(f'{t.version} (透視校正後): {e}')
     raise AlignError('；'.join(errors))
 
 
@@ -80,7 +102,13 @@ def mask_regions(img, mapper, tpl, keys):
     out = img.copy(); h, w = img.shape[:2]; boxes = {}
     for k in keys:
         roi = tpl.rois[k]
-        if roi.get('pii') == 'never':
+        if roi.get('mask_pad'):
+            # 模板自訂遮蔽邊界 [左, 右, 上, 下]（u/v 單位）：欄位緊鄰其他要辨識的欄位時，
+            # 預設的大安全邊會把鄰欄一起遮掉（例：先修法會認捐表身分證列正上方就是緣金總額）
+            l, r, t_, b_ = roi['mask_pad']
+            b = roi_box(mapper, roi, pad_u=(l, r), pad_v=(t_, b_))
+            if roi.get('mask_to_edge'): b[2] = w
+        elif roi.get('pii') == 'never':
             b = roi_box(mapper, roi, pad_u=(0.09, 0.05), pad_v=(0.04, 0.09))
             b[2] = w
         else:

@@ -6,24 +6,26 @@ import os, sys, time, threading, queue, traceback
 from concurrent.futures import ThreadPoolExecutor
 import cv2
 from .config import SRC
-from . import imaging
+from . import imaging, formtpl
 from .store import now_iso
 
 if str(SRC) not in sys.path: sys.path.insert(0, str(SRC))
 import rules as R                        # noqa: E402
-from align import AlignError             # noqa: E402
+from align import AlignError, align_auto # noqa: E402
 
 ENGINE_INFO = {
     'local':  dict(name='地端 OvisOCR2', short='地端', desc='資料不離開這台電腦；每張約 25 秒；不需網路、不需 API 費用。'),
     'cloud':  dict(name='雲端 Gemini', short='雲端', desc='遮蔽身分證字號後外送 OpenRouter（ZDR 路由）；每張約 5–15 秒；按張計費。'),
     'hybrid': dict(name='混合（雲端＋地端姓名）', short='混合', desc='姓名欄在地端遮蔽後才外送，雲端只讀勾選、金額、日期、編號；姓名由地端模型辨識。'),
+    'docai':  dict(name='Google Document AI', short='DocAI', desc='遮蔽身分證字號後以同步呼叫外送 Google（不落地）；勾選以墨跡密度判定；每讀 US$0.0015。'),
 }
+CLOUD_LANE = ('cloud', 'docai')          # 走網路、可並行的引擎
 
 
 class Runner:
-    def __init__(self, store, settings, templates, local_engine, cloud_engine):
+    def __init__(self, store, settings, templates, local_engine, cloud_engine, docai_engine=None):
         self.store, self.s, self.templates = store, settings, templates
-        self.local, self.cloud = local_engine, cloud_engine
+        self.local, self.cloud, self.docai = local_engine, cloud_engine, docai_engine
         self.q = {'local': queue.Queue(), 'cloud': queue.Queue()}
         self.current = {'local': None, 'cloud': None}
         self.cancel = set()
@@ -32,7 +34,7 @@ class Runner:
             threading.Thread(target=self._worker, args=(lane,), daemon=True, name=f'runner-{lane}').start()
 
     def lane_for(self, engine):
-        return 'cloud' if engine == 'cloud' else 'local'
+        return 'cloud' if engine in CLOUD_LANE else 'local'
 
     def submit(self, job):
         self.q[self.lane_for(job['engine'])].put(job['id'])
@@ -65,7 +67,7 @@ class Runner:
                 job['status'] = 'error'; job['error'] = f'地端模型載入失敗：{e}'; self.store.save_job(job); return
         job['stage'] = '辨識中'; self.store.save_job(job)
         pending = [rid for rid in job['records'] if (self.store.get_rec(job['id'], rid) or {}).get('status') == 'queued']
-        conc = int(self.s.get('cloud_concurrency')) if job['engine'] == 'cloud' else 1
+        conc = int(self.s.get('cloud_concurrency')) if job['engine'] in CLOUD_LANE else 1
         if conc > 1 and len(pending) > 1:
             with ThreadPoolExecutor(max_workers=conc) as ex:
                 list(ex.map(lambda rid: self._run_record_safe(job, rid), pending))
@@ -88,8 +90,11 @@ class Runner:
         try:
             self._run_record(job, rec)
         except AlignError as e:
-            rec.update(status='REJECTED', reason=f'對不上內壇樂捐表模板：{e}',
-                       hint='請確認是同一種表單、掃描完整且未嚴重歪斜（建議 300dpi 掃描、避免手機斜拍）。為避免未遮蔽的影像留存，本張已不存檔。')
+            where = f'「{job["event"]}」的模板' if job.get('event') else ('所選表單模板' if job.get('template_ids') else '任何已登錄的表單模板')
+            hint = ('請把這張移到該場法會的批次重新辨識。' if rec.get('other_event') else
+                    '請確認是本場法會的表單、掃描完整且未嚴重歪斜（建議 300dpi 掃描、避免手機斜拍）。')
+            rec.update(status='REJECTED', reason=f'對不上{where}：{e}' if not rec.get('other_event') else str(e),
+                       hint=hint + '為避免未遮蔽的影像留存，本張已不存檔。')
         except Exception as e:
             rec.update(status='ERROR', reason=f'{type(e).__name__}: {e}', trace=traceback.format_exc()[-1200:])
         finally:
@@ -100,6 +105,18 @@ class Runner:
             self.store.save_rec(rec)
             with self._count_lock:
                 self.store.recount(job)
+
+    def _other_event(self, img, cands):
+        """本批次的模板都對不上時，看看是不是別場法會的表混進來了（只提示，不改用那個模板辨識）。
+           只試原圖、不做透視校正，被拒收的頁才會多花這點時間。"""
+        tried = {t.id for t in cands}
+        for t in self.templates:
+            if not t.active or t.id in tried: continue
+            try:
+                align_auto(img, t.data); return t
+            except AlignError:
+                pass
+        return None
 
     @staticmethod
     def _normalize_crops(rec, rdir):
@@ -121,9 +138,20 @@ class Runner:
         if img is None: raise RuntimeError('暫存影像讀取失敗')
 
         ta = time.time()
-        tpl, mapper, diag, img = imaging.align_any(img, self.templates)
-        rec['template'] = tpl.name; rec['template_version'] = tpl.version
-        rec['align'] = {k: diag[k] for k in ('table_x', 'table_w', 'y_top', 'y_unit', 'rows_matched', 'scale_ratio', 'deskew_deg') if k in diag}
+        ids = job.get('template_ids') or []           # 空 = 法會必選之前建立的舊批次：全部現行模板逐一嘗試
+        cands = [t for t in self.templates if t.id in ids] if ids else [t for t in self.templates if t.active]
+        if not cands: raise AlignError(f'批次指定的模板已不存在：{"、".join(ids)}')
+        try:
+            tpl, mapper, diag, img = imaging.align_any(img, cands)
+        except AlignError as e:
+            other = self._other_event(img, cands) if ids else None
+            if other:
+                rec['other_event'] = dict(template_id=other.id, label=formtpl.event_label(other.event) or other.name)
+                here = f'「{job["event"]}」' if job.get('event') else '本批次'
+                raise AlignError(f'這張看起來是「{rec["other_event"]["label"]}」的表（模板 {other.id}），不屬於{here}') from None
+            raise
+        rec['template'] = tpl.name; rec['template_version'] = tpl.version; rec['template_id'] = tpl.id
+        rec['align'] = {k: diag[k] for k in ('table_x', 'table_w', 'y_top', 'y_unit', 'rows_matched', 'scale_ratio', 'deskew_deg', 'perspective_corrected') if k in diag}
         rec['image_size'] = [int(img.shape[1]), int(img.shape[0])]
         timing = {'align': round(time.time() - ta, 2)}
 
@@ -159,13 +187,21 @@ class Runner:
                                   masked_labels=[tpl.rois[k]['label'] for k in never + mask_keys])
             tc = time.time()
             from .engines.cloud_engine import build_fields, usage_summary
-            masked_labels = [tpl.rois[k]['label'] for k in never + mask_keys]
-            passes = self.cloud.recognize(payload, tpl, cloud_keys, masked_labels, passes=job.get('passes'))
+            if engine == 'docai':
+                passes = self.docai.recognize(payload, off, mapper, tpl, cloud_keys,
+                                              passes=job.get('passes') or int(self.s.get('docai_passes')))
+            else:
+                masked_labels = [tpl.rois[k]['label'] for k in never + mask_keys]
+                passes = self.cloud.recognize(payload, tpl, cloud_keys, masked_labels, passes=job.get('passes'))
             timing['cloud'] = round(time.time() - tc, 1)
             rec['fields'] = build_fields(passes, tpl, cloud_keys, crops)
             rec['cloud'] = usage_summary(passes)
-            rec['cloud'].update(zdr=bool(self.s.get('cloud_zdr')), data_collection=self.s.get('cloud_data_collection'),
-                                reasoning_effort=self.s.get('cloud_reasoning_effort'))
+            if engine == 'docai':
+                rec['cloud'].update(sync_only=True, n_symbols=[p.get('n_symbols') for p in passes],
+                                    unassigned=[p.get('unassigned') for p in passes])
+            else:
+                rec['cloud'].update(zdr=bool(self.s.get('cloud_zdr')), data_collection=self.s.get('cloud_data_collection'),
+                                    reasoning_effort=self.s.get('cloud_reasoning_effort'))
             name_keys = [k for k in tpl.name_keys if k not in cloud_keys]
             if engine == 'hybrid' and name_keys:
                 tl = time.time()
