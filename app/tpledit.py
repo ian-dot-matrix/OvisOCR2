@@ -225,6 +225,18 @@ def _guess_frame(img, tpl):
     yunit = (tpl['anchor']['aspect'] * (x1 - x0)) if tpl['anchor'].get('aspect') else (hp[-1] - y0 if len(hp) > 1 else h)
     return dict(x0=float(x0), x1=float(x1), y0=float(y0), yunit=float(max(1.0, yunit)))
 
+def _rescrub_ref(d):
+    """依目前的個資框再遮蔽一次參考影像（只增不減；原圖從未保存）。複製別張表當起點時，
+       起始模板的個資框不一定對得上這張表 —— 使用者每修正一次框，參考影像就跟著遮乾淨一點。"""
+    if not any(r.get('pii') in ('never', 'name') for r in d['template'].get('rois', {}).values()): return
+    p = _ddir(d['id']) / 'ref.png'
+    img = cv2.imread(str(p))
+    if img is None: return
+    mapper, _ = _frame_mapper(d['frame'])
+    try: out = scrub(img, mapper, d['template'])
+    except (KeyError, TypeError, ValueError): return
+    if not np.array_equal(out, img): p.write_bytes(_png(out))
+
 def ref_image(did):
     return cv2.imread(str(_ddir(did) / 'ref.png'))
 
@@ -260,6 +272,7 @@ def update(did, patch, templates=()):
         p = patch.get('template', patch)
         for k in ('name', 'version', 'note', 'event', 'rois', 'identity', 'identity_min'):
             if k in p: tpl[k] = p[k]
+        if 'identity_min' in tpl and tpl['identity_min'] is None: tpl.pop('identity_min')
         if 'identity' in p:
             tpl['identity'] = [{k: r[k] for k in ('u1', 'v1', 'u2', 'v2', 'text', 'ppu', 'search') if k in r} for r in p['identity'] or []]
         for k in ANCHOR_OPTS:
@@ -268,6 +281,7 @@ def update(did, patch, templates=()):
                 if v is None: tpl['anchor'].pop(k, None)
                 else: tpl['anchor'][k] = v
         if not tpl.get('identity'): tpl.pop('identity', None)
+        _rescrub_ref(d)
         _refresh_identity(d)
         err, warn = lint(tpl, templates)
         hard = [e for e in err if '型別' in e or '座標' in e or 'u1/v1' in e or 'key' in e]

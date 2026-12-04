@@ -79,7 +79,7 @@ def status():
 
 @app.get('/api/templates')
 def templates():
-    return [t.public() for t in TPLS]
+    return [t.public() | dict(samples=len(tpledit.template_samples(t.id))) for t in TPLS]
 
 @app.get('/api/settings')
 def get_settings():

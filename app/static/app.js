@@ -14,15 +14,21 @@ const fmtTime = s => s ? s.replace('T', ' ').slice(5, 16) : '';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const api = {
-  async req(method, url, body, isForm) {
+  async req(method, url, body, isForm, retried) {
     const opt = { method, headers: {} };
     if (body !== undefined) {
       if (isForm) opt.body = body; else { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     }
+    const tok = localStorage.getItem('adminToken'); if (tok) opt.headers['X-Admin-Token'] = tok;
     const r = await fetch(url, opt);
     if (!r.ok) {
       let msg = r.statusText;
       try { const j = await r.json(); msg = j.detail || j.error || JSON.stringify(j); } catch (e) { }
+      // 模板編輯等管理操作：伺服器設了 OCR_ADMIN_TOKEN 時要求輸入一次，存在這台瀏覽器
+      if (r.status === 403 && msg.includes('X-Admin-Token') && !retried) {
+        const t = prompt('此操作需要管理權杖（伺服器的 OCR_ADMIN_TOKEN）：');
+        if (t) { localStorage.setItem('adminToken', t.trim()); return api.req(method, url, body, isForm, true); }
+      }
       throw new Error(msg);
     }
     const ct = r.headers.get('content-type') || '';
@@ -110,8 +116,9 @@ function route() {
   state.route = { view, args: parts.slice(1).map(decodeURIComponent) };
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.view === view));
   stopPoll();
+  if (window.onViewLeave) { const f = window.onViewLeave; window.onViewLeave = null; f(); }   // 例：模板編輯器離開前存檔
   const v = $('#view'); v.className = '';
-  ({ recognize: viewRecognize, review: viewReview, export: viewExport, eval: viewEval, settings: viewSettings }[view] || viewRecognize)(...state.route.args);
+  ({ recognize: viewRecognize, review: viewReview, export: viewExport, eval: viewEval, settings: viewSettings, templates: viewTemplates }[view] || viewRecognize)(...state.route.args);
 }
 function nav(hash) { location.hash = hash; }
 function stopPoll() { if (state.poll) { clearInterval(state.poll); state.poll = null; } }
@@ -741,7 +748,7 @@ async function viewSettings() {
   <div class="card"><h2>地端引擎</h2><div class="kv">
     <b>狀態</b><span>${st.local.installed ? { cold: '未載入', loading: '載入中…', ready: `就緒（載入 ${st.local.load_s}s）`, error: '錯誤：' + esc(st.local.error || '') }[st.local.state] : esc(st.local.reason || '不可用')}</span>
     <b>模型</b><span>${esc(st.local.model)} · ${esc(st.local.device)}</span>
-    <b>模板</b><span>${st.templates.map(t => `${esc(t.name)} <span class="pill muted">${esc(t.version)}</span>`).join('<br>')}<div class="tiny">新年度表單：新增一個 template/*.json（用 src/calibrate.py 從空白表校準），系統會自動嘗試對位。</div></span>
+    <b>模板</b><span>${st.templates.map(t => `${esc(t.name)} <span class="pill muted">${esc(t.version)}</span>`).join('<br>')}<div class="tiny">新法會／新年度表單：到 <a href="#/templates">模板</a> 頁上傳樣本、複製既有模板校準，通過互撞測試後發佈。</div></span>
   </div></div>
   <div class="card"><h2>雲端引擎（OpenRouter）</h2>
     <div class="kv">

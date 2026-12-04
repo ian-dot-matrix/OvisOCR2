@@ -109,8 +109,8 @@ reference image, `ppu`), checked at the end of `align()` by normalized cross-cor
 because headers and tables are printed in separate passes and drift between print runs. Pick
 high-contrast black printed text: colored text on a banner washes out in grayscale photocopies.
 
-**Template editor backend (`app/tpledit.py`, `/api/tpl-drafts*`).** Draft → calibrate → collision test →
-publish. Published templates are never edited in place: a new version supersedes the old one, which
+**Template editor (`app/tpledit.py` + `/api/tpl-drafts*`; UI `app/static/tpleditor.js`, route `#/templates`).**
+Draft → calibrate → collision test → publish. Published templates are never edited in place: a new version supersedes the old one, which
 only gets `status: "retired"` (still loaded so old records' review pages resolve, but excluded from
 auto-detect and new jobs). Publishing requires a passing collision test bound to a hash of the draft:
 the draft must accept its own samples, reject every other active template's samples, and no other
@@ -181,7 +181,8 @@ already-masked image, never the full page. The `docai` engine gets exactly the s
 - `app/store.py` / `app/export.py` / `app/scoring.py` — job/record persistence under `data/`
   (gitignored), CSV/JSON export, the 4-metric evaluation (accuracy / silent-error rate /
   review-rate / speed+cost) referenced in the README.
-- `app/static/` — single-page frontend, no build step.
+- `app/static/` — single-page frontend, no build step. `tpleditor.js` (the template editor) loads before
+  `app.js` and only defines functions; `app.js`'s `route()` dispatches `#/templates` to it.
 
 ### Data that's gitignored (won't exist in a fresh checkout)
 
