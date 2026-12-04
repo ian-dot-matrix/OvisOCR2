@@ -37,6 +37,7 @@ DEFAULTS = dict(
                     '/processorVersions/pretrained-ocr-v2.1.1-2025-01-31',   # 一律指定版本，不用預設的 v1.0
     docai_quota_project='ljm-shuilu-ocr',
     docai_language_hints='',                      # 逗號分隔，例 zh-Hant；空 = 不設（A/B 對照用）
+    docai_passes=2,                               # 原圖＋CLAHE 各讀一次；兩讀不一致即送覆核（每讀 US$0.0015）
     docai_quality_scores=False,                   # 2026-10 實測：此處理器 v2.1.1 開啟會回 400 INVALID_ARGUMENT（指南建議開，但不支援）
     google_timeout_s=60,
     privacy_level='standard',                    # standard: 遮蔽身分證字號；strict: 再遮蔽所有姓名欄

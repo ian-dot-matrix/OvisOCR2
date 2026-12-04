@@ -15,6 +15,7 @@ from .store import Store, now_iso
 from .runner import Runner, ENGINE_INFO
 from .engines.local_engine import LocalEngine
 from .engines.cloud_engine import CloudEngine, CloudError
+from .engines.google_engine import DocAIEngine, GoogleError
 
 VERSION = '0.9.0-dev'
 STATIC = Path(__file__).parent / 'static'
@@ -27,16 +28,16 @@ async def no_cache(request: Request, call_next):
     if request.url.path.startswith(('/static', '/api')) or request.url.path == '/':
         resp.headers['Cache-Control'] = 'no-cache'
     return resp
-S: Settings = None; STORE: Store = None; TPLS = []; LOCAL: LocalEngine = None; CLOUD: CloudEngine = None; RUNNER: Runner = None
+S: Settings = None; STORE: Store = None; TPLS = []; LOCAL: LocalEngine = None; CLOUD: CloudEngine = None; DOCAI: DocAIEngine = None; RUNNER: Runner = None
 
 
 def init(profile=None):
-    global S, STORE, TPLS, LOCAL, CLOUD, RUNNER
+    global S, STORE, TPLS, LOCAL, CLOUD, DOCAI, RUNNER
     S = Settings(profile)
     STORE = Store()
     TPLS = formtpl.load_all()
-    LOCAL, CLOUD = LocalEngine(), CloudEngine(S)
-    RUNNER = Runner(STORE, S, TPLS, LOCAL, CLOUD)
+    LOCAL, CLOUD, DOCAI = LocalEngine(), CloudEngine(S), DocAIEngine(S)
+    RUNNER = Runner(STORE, S, TPLS, LOCAL, CLOUD, DOCAI)
     n = STORE.cleanup(int(S.get('retention_days')))
     if n: print(f'[retention] 已刪除 {n} 個超過 {S.get("retention_days")} 天的批次')
     if S.profile in ('local', 'both') and LOCAL.installed:
@@ -45,12 +46,13 @@ def init(profile=None):
 
 
 def engines_allowed():
-    allowed = {'local': ['local'], 'cloud': ['cloud'], 'both': ['local', 'cloud', 'hybrid']}[S.profile]
+    allowed = {'local': ['local'], 'cloud': ['cloud', 'docai'], 'both': ['local', 'cloud', 'hybrid', 'docai']}[S.profile]
     out = []
     for e in allowed:
         info = dict(id=e, **ENGINE_INFO[e])
         if e == 'local':   info.update(available=LOCAL.installed, reason=LOCAL.why_unavailable(), state=LOCAL.state)
         elif e == 'cloud': info.update(available=CLOUD.installed, reason=CLOUD.why_unavailable(), model=S.get('cloud_model'))
+        elif e == 'docai': info.update(available=DOCAI.installed, reason=DOCAI.why_unavailable(), model=DOCAI.model_label())
         else:              info.update(available=LOCAL.installed and CLOUD.installed,
                                        reason=LOCAL.why_unavailable() or CLOUD.why_unavailable(), state=LOCAL.state, model=S.get('cloud_model'))
         out.append(info)
@@ -67,7 +69,7 @@ def status():
     jobs = STORE.list_jobs()
     return dict(version=VERSION, profile=S.profile,
                 profile_label={'local': '地端版', 'cloud': '雲端版', 'both': '評測版（地端＋雲端）'}[S.profile],
-                engines=engines_allowed(), local=LOCAL.public(), cloud=CLOUD.public(), settings=S.public(),
+                engines=engines_allowed(), local=LOCAL.public(), cloud=CLOUD.public(), docai=DOCAI.public(), settings=S.public(),
                 templates=[dict(id=t.id, name=t.name, version=t.version) for t in TPLS],
                 review_tags=scoring.TAGS,
                 running={k: v for k, v in RUNNER.current.items()},
@@ -94,6 +96,15 @@ def cloud_key():
     try: return dict(ok=True, **CLOUD.check_key())
     except CloudError as e: return dict(ok=False, error=str(e), kind=e.kind)
     except Exception as e: return dict(ok=False, error=f'{type(e).__name__}: {e}', kind='error')
+
+@app.get('/api/docai/check')
+def docai_check():
+    """只取得／刷新 ADC token，不呼叫任何計費 API。"""
+    try:
+        DOCAI._auth_headers()
+        return dict(ok=True, processor=S.get('docai_processor'), quota_project=S.get('docai_quota_project'))
+    except GoogleError as e: return dict(ok=False, error=str(e), kind=e.kind)
+    except Exception as e: return dict(ok=False, error=f'{type(e).__name__}', kind='error')
 
 @app.get('/api/cloud/models')
 def cloud_models():
@@ -143,6 +154,9 @@ def _resolve_templates(sel):
     if not ids: raise HTTPException(400, f'找不到模板：{sel}')
     return ids
 
+def _job_model(engine):
+    return {'local': 'OvisOCR2', 'docai': DOCAI.model_label()}.get(engine) or S.get('cloud_model')
+
 def _new_job(engine, privacy, passes, blind, name, template='', **extra):
     _check_engine(engine)
     template_ids = _resolve_templates(template)
@@ -150,7 +164,7 @@ def _new_job(engine, privacy, passes, blind, name, template='', **extra):
     if engine == 'hybrid': privacy = 'strict'
     return STORE.new_job(engine=engine, privacy=privacy, passes=max(1, min(3, int(passes))), blind=bool(blind),
                          name=(name or '').strip() or f'{ENGINE_INFO[engine]["short"]} {time.strftime("%m/%d %H:%M")}',
-                         model=S.get('cloud_model') if engine != 'local' else 'OvisOCR2',
+                         model=_job_model(engine),
                          template_sel=(template or '').strip(), template_ids=template_ids, **extra)
 
 def _finish_create(job):
@@ -223,7 +237,7 @@ def rerun_job(jid: str, body: dict = Body(...)):
     template_ids = _resolve_templates(template)
     job = STORE.new_job(engine=engine, privacy=privacy, passes=int(body.get('passes', src.get('passes', 2))), blind=bool(body.get('blind', False)),
                         name=(body.get('name') or f'{src.get("name")} → {ENGINE_INFO[engine]["short"]}'),
-                        model=S.get('cloud_model') if engine != 'local' else 'OvisOCR2', rerun_of=jid,
+                        model=_job_model(engine), rerun_of=jid,
                         template_sel=template, template_ids=template_ids)
     staged = STORE.job_dir(job['id']) / 'staged'; staged.mkdir(parents=True, exist_ok=True)
     for r in STORE.list_recs(jid):

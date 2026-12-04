@@ -17,13 +17,15 @@ ENGINE_INFO = {
     'local':  dict(name='地端 OvisOCR2', short='地端', desc='資料不離開這台電腦；每張約 25 秒；不需網路、不需 API 費用。'),
     'cloud':  dict(name='雲端 Gemini', short='雲端', desc='遮蔽身分證字號後外送 OpenRouter（ZDR 路由）；每張約 5–15 秒；按張計費。'),
     'hybrid': dict(name='混合（雲端＋地端姓名）', short='混合', desc='姓名欄在地端遮蔽後才外送，雲端只讀勾選、金額、日期、編號；姓名由地端模型辨識。'),
+    'docai':  dict(name='Google Document AI', short='DocAI', desc='遮蔽身分證字號後以同步呼叫外送 Google（不落地）；勾選以墨跡密度判定；每讀 US$0.0015。'),
 }
+CLOUD_LANE = ('cloud', 'docai')          # 走網路、可並行的引擎
 
 
 class Runner:
-    def __init__(self, store, settings, templates, local_engine, cloud_engine):
+    def __init__(self, store, settings, templates, local_engine, cloud_engine, docai_engine=None):
         self.store, self.s, self.templates = store, settings, templates
-        self.local, self.cloud = local_engine, cloud_engine
+        self.local, self.cloud, self.docai = local_engine, cloud_engine, docai_engine
         self.q = {'local': queue.Queue(), 'cloud': queue.Queue()}
         self.current = {'local': None, 'cloud': None}
         self.cancel = set()
@@ -32,7 +34,7 @@ class Runner:
             threading.Thread(target=self._worker, args=(lane,), daemon=True, name=f'runner-{lane}').start()
 
     def lane_for(self, engine):
-        return 'cloud' if engine == 'cloud' else 'local'
+        return 'cloud' if engine in CLOUD_LANE else 'local'
 
     def submit(self, job):
         self.q[self.lane_for(job['engine'])].put(job['id'])
@@ -65,7 +67,7 @@ class Runner:
                 job['status'] = 'error'; job['error'] = f'地端模型載入失敗：{e}'; self.store.save_job(job); return
         job['stage'] = '辨識中'; self.store.save_job(job)
         pending = [rid for rid in job['records'] if (self.store.get_rec(job['id'], rid) or {}).get('status') == 'queued']
-        conc = int(self.s.get('cloud_concurrency')) if job['engine'] == 'cloud' else 1
+        conc = int(self.s.get('cloud_concurrency')) if job['engine'] in CLOUD_LANE else 1
         if conc > 1 and len(pending) > 1:
             with ThreadPoolExecutor(max_workers=conc) as ex:
                 list(ex.map(lambda rid: self._run_record_safe(job, rid), pending))
@@ -162,13 +164,21 @@ class Runner:
                                   masked_labels=[tpl.rois[k]['label'] for k in never + mask_keys])
             tc = time.time()
             from .engines.cloud_engine import build_fields, usage_summary
-            masked_labels = [tpl.rois[k]['label'] for k in never + mask_keys]
-            passes = self.cloud.recognize(payload, tpl, cloud_keys, masked_labels, passes=job.get('passes'))
+            if engine == 'docai':
+                passes = self.docai.recognize(payload, off, mapper, tpl, cloud_keys,
+                                              passes=job.get('passes') or int(self.s.get('docai_passes')))
+            else:
+                masked_labels = [tpl.rois[k]['label'] for k in never + mask_keys]
+                passes = self.cloud.recognize(payload, tpl, cloud_keys, masked_labels, passes=job.get('passes'))
             timing['cloud'] = round(time.time() - tc, 1)
             rec['fields'] = build_fields(passes, tpl, cloud_keys, crops)
             rec['cloud'] = usage_summary(passes)
-            rec['cloud'].update(zdr=bool(self.s.get('cloud_zdr')), data_collection=self.s.get('cloud_data_collection'),
-                                reasoning_effort=self.s.get('cloud_reasoning_effort'))
+            if engine == 'docai':
+                rec['cloud'].update(sync_only=True, n_symbols=[p.get('n_symbols') for p in passes],
+                                    unassigned=[p.get('unassigned') for p in passes])
+            else:
+                rec['cloud'].update(zdr=bool(self.s.get('cloud_zdr')), data_collection=self.s.get('cloud_data_collection'),
+                                    reasoning_effort=self.s.get('cloud_reasoning_effort'))
             name_keys = [k for k in tpl.name_keys if k not in cloud_keys]
             if engine == 'hybrid' and name_keys:
                 tl = time.time()
