@@ -46,7 +46,7 @@ $('#lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox' |
 const state = {
   status: null, templates: null, jobs: [], route: { view: 'recognize', args: [] },
   rec: { engine: null, template: '', privacy: 'standard', passes: 2, blind: false, files: [], name: '', uploading: false, folder: null, folderRecursive: true },
-  rv: { jid: null, rid: null, rec: null, draft: {}, filter: 'all', focus: null, reviewer: localStorage.getItem('reviewer') || '' },
+  rv: { jid: null, rid: null, rec: null, draft: {}, ill: new Set(), filter: 'all', focus: null, reviewer: localStorage.getItem('reviewer') || '', boxes: localStorage.getItem('rv-boxes') !== '0' },
   ex: { jobs: new Set(), scope: 'all', format: 'csv', preview: null },
   ev: { gt: 'review', jobs: new Set(), result: null, gts: [] },
   poll: null,
@@ -441,7 +441,8 @@ async function loadRecord() {
   const { jid, rid } = state.rv;
   let rec; try { rec = await api.get(`/api/records/${jid}/${rid}`); } catch (e) { toast(e.message, 'err'); return; }
   state.rv.rec = rec; state.rv.focus = null;
-  state.rv.draft = {};
+  state.rv.draft = {}; state.rv.ill = new Set(rec.effective?.illegible || []);
+  state.rv.tags = Object.fromEntries(Object.entries(rec.effective?.tags || {}).map(([k, ts]) => [k, new Set(ts)])); state.rv.tagOpen = null;
   if (rec.status === 'OK') for (const [k, f] of Object.entries(rec.fields)) state.rv.draft[k] = toDraft(rec.effective.values[k], f.type);
   renderRecList(); renderToolbar(); renderViewer(); renderFields();
   if (rec.status === 'OK') { const first = firstFlagged(); if (first) focusField(first, false); }
@@ -454,8 +455,8 @@ function toDraft(v, t) {
 }
 function fromDraft(v, t) {
   if (t === 'checkbox') return !!v;
-  if (t === 'serial') return (String(v).match(/\d{6,}/g) || []);
-  if (t === 'digits' || t === 'cjk_num') { const s = String(v).replace(/[^\d]/g, ''); return s === '' ? (t === 'cjk_num' ? 0 : null) : parseInt(s, 10); }
+  if (t === 'serial') return (String(v).match(/\d+/g) || []);   // 碼數依表單而異（內壇 10 碼、先修 4 碼），覆核者輸入的每段數字都保留
+  if (t === 'digits' || t === 'cjk_num' || t === 'money') { const s = String(v).replace(/[^\d]/g, ''); return s === '' ? (t === 'cjk_num' ? 0 : null) : parseInt(s, 10); }
   const s = String(v).trim(); return s === '' ? null : s;
 }
 function firstFlagged() { const r = state.rv.rec; return Object.keys(r.fields).find(k => isFlagged(r.fields[k])) || null; }
@@ -470,9 +471,14 @@ function renderToolbar() {
     ${r.elapsed_s ? `<span class="tiny">${r.elapsed_s}s${r.timing?.cloud ? `（雲端 ${r.timing.cloud}s）` : ''}</span>` : ''}
     ${r.cloud && j.engine !== 'blind' ? `<span class="tiny" title="供應端：${esc(r.cloud.provider || '')}">${fmtUSD(r.cloud.cost_usd)}${r.cloud.zdr ? ' · ZDR' : ''}</span>` : ''}
     <span class="grow"></span>
+    ${r.status === 'OK' ? `<button class="btn sm ${state.rv.boxes ? '' : 'ghost'}" id="btn-boxes" title="顯示／隱藏欄位框">${state.rv.boxes ? '隱藏框線' : '顯示框線'}</button>` : ''}
     ${r.privacy?.payload ? `<button class="btn sm" id="btn-payload" title="這就是實際送到雲端的影像（遮蔽後、只含欄位區域）">查看外送影像</button>` : ''}
     <button class="btn sm ghost" id="btn-prev" ${idx <= 0 ? 'disabled' : ''} title="上一張 (Alt+←)">‹</button><span class="tiny">${idx + 1}/${j.records.length}</span><button class="btn sm ghost" id="btn-next" ${idx >= j.records.length - 1 ? 'disabled' : ''} title="下一張 (Alt+→)">›</button>`;
   const bp = $('#btn-payload'); if (bp) bp.onclick = () => lightbox(fileUrl(r.privacy.payload), `實際外送影像 · ${r.privacy.payload_size?.join('×') || ''} px · 遮蔽：${(r.privacy.masked_labels || []).join('、')}`);
+  const bb = $('#btn-boxes'); if (bb) bb.onclick = () => {
+    state.rv.boxes = !state.rv.boxes; localStorage.setItem('rv-boxes', state.rv.boxes ? '1' : '0');
+    $('#imgwrap')?.classList.toggle('no-ov', !state.rv.boxes); renderToolbar();
+  };
   $('#btn-prev').onclick = () => stepRecord(-1); $('#btn-next').onclick = () => stepRecord(1);
 }
 function stepRecord(d) {
@@ -500,7 +506,7 @@ function renderViewer() {
     const lab = tpl.fields[k]?.label || k;
     ovs += `<div class="ov mask" style="left:${pct(b[0], W)};top:${pct(b[1], H)};width:${pct(b[2] - b[0], W)};height:${pct(b[3] - b[1], H)}" title="已遮蔽：${esc(lab)}"><span class="tag">已遮蔽 ${esc(lab)}</span></div>`;
   }
-  vw.innerHTML = `<div class="imgwrap" id="imgwrap"><img src="${fileUrl(r.image)}" alt="${esc(r.file)}" style="width:min(100%, ${W}px)">${ovs}</div>`;
+  vw.innerHTML = `<div class="imgwrap ${state.rv.boxes ? '' : 'no-ov'}" id="imgwrap"><img src="${fileUrl(r.image)}" alt="${esc(r.file)}" style="width:min(100%, ${W}px)">${ovs}</div>`;
   $$('#imgwrap .ov[data-k]').forEach(o => o.onclick = () => focusField(o.dataset.k, true));
 }
 function renderFields() {
@@ -528,25 +534,39 @@ function renderFields() {
   $('#reviewer').onchange = e => { state.rv.reviewer = e.target.value; localStorage.setItem('reviewer', e.target.value); };
   $('#btn-draft').onclick = () => saveReview(false); $('#btn-confirm').onclick = () => saveReview(true);
 }
+const ILL = '__ILLEGIBLE__';
 function fieldRow(k, f) {
   const [lab, cls] = ST[f.status] || [f.status, 'bad'];
-  const flagged = isFlagged(f); const d = state.rv.draft[k];
-  const orig = f.value; const changed = !sameVal(k, f);
+  const flagged = isFlagged(f); const d = state.rv.draft[k]; const ill = state.rv.ill.has(k);
+  const orig = f.value; const changed = !ill && !sameVal(k, f);
   let input;
-  if (f.type === 'checkbox') input = `<button class="toggle ${d ? 'on' : ''}" data-k="${k}" title="切換勾選"></button><span class="small">${d ? '已勾選' : '未勾選'}</span>`;
-  else if (f.type === 'digits' || f.type === 'cjk_num') input = `<input type="text" inputmode="numeric" data-k="${k}" value="${esc(d)}" class="${changed ? 'changed' : ''}" placeholder="${f.type === 'cjk_num' ? '0' : '空白'}" style="max-width:110px">${f.type === 'cjk_num' ? '<span class="tiny">原件為國字大寫，這裡填數字</span>' : ''}`;
-  else input = `<input type="text" data-k="${k}" value="${esc(d)}" class="${changed ? 'changed' : ''}" placeholder="${f.status === 'masked' ? '雲端未讀，請看左側原件填寫' : f.type === 'serial' ? '10 碼，多個以空格分隔' : '空白'}">`;
+  if (ill) input = `<input type="text" data-k="${k}" value="" disabled placeholder="（無法辨識）">`;
+  else if (f.type === 'checkbox') input = `<button class="toggle ${d ? 'on' : ''}" data-k="${k}" title="切換勾選"></button><span class="small">${d ? '已勾選' : '未勾選'}</span>`;
+  else if (f.type === 'digits' || f.type === 'cjk_num' || f.type === 'money') input = `<input type="text" inputmode="numeric" data-k="${k}" value="${esc(d)}" class="${changed ? 'changed' : ''}" placeholder="${f.type === 'cjk_num' ? '0' : '空白'}" style="max-width:110px">${f.type === 'cjk_num' ? '<span class="tiny">原件為國字大寫，這裡填數字</span>' : ''}`;
+  else input = `<input type="text" data-k="${k}" value="${esc(d)}" class="${changed ? 'changed' : ''}" placeholder="${f.status === 'masked' ? '雲端未讀，請看左側原件填寫' : f.type === 'serial' ? '多個編號以空格分隔' : '空白'}">`;
   const cand = f.candidates && f.candidates.length > 1 ? `<span title="各讀取結果">候選：${f.candidates.map(c => esc(String(c).replace(/^"|"$/g, ''))).join(' / ')}</span>` : '';
   const conf = f.confidence == null ? '' : `信心 ${f.confidence}`;
   const eng = f.engine === 'local' ? '<span class="pill local" style="background:var(--green-bg);color:var(--green)">地端</span>' : '';
-  const el = h(`<div class="frow ${flagged ? 'flag' : ''}" data-k="${k}">
+  input += `<button class="btn sm ill-btn ${ill ? 'on' : 'ghost'}" title="人工也無法辨識：匯出標示（無法辨識），評測時不計入精準度">${ill ? '✕ 無法辨識' : '無法辨識'}</button>`;
+  const tags = state.rv.tags[k] || new Set(); const open = state.rv.tagOpen === k;
+  input += `<button class="btn sm tag-btn ${tags.size ? 'on' : 'ghost'}" title="填寫方式異常（可複選）：值仍填填寫者原意，評測時另分組統計">標記${tags.size ? ' ' + tags.size : ''}${open ? ' ▴' : ' ▾'}</button>`;
+  const shown = Object.entries(state.status.review_tags || {}).filter(([t]) => open || tags.has(t));
+  const tagRow = shown.length ? `<div class="tags">${shown.map(([t, lab]) => `<button class="chip ${tags.has(t) ? 'on' : ''}" data-t="${t}">${esc(lab)}</button>`).join('')}</div>` : '';
+  const el = h(`<div class="frow ${flagged ? 'flag' : ''} ${ill ? 'ill' : ''}" data-k="${k}">
     <div class="lab">${esc(f.label)}${eng}<span class="k">${k}</span></div>
     <div class="val">${input}</div>
+    ${tagRow}
     ${f.crop ? `<div class="crop"><img src="${fileUrl(f.crop)}" alt="" title="點擊放大"></div>` : ''}
-    <div class="st"><span class="pill ${cls}">${lab}</span>${conf ? `<span>${conf}</span>` : ''}${f.glyphs != null ? `<span title="影像上數到的連通元件數">字數 ${f.glyphs}</span>` : ''}${cand}${changed ? `<span style="color:var(--blue)">已修改（辨識值：${esc(showVal(orig))}）</span>` : ''}</div></div>`);
+    <div class="st"><span class="pill ${cls}">${lab}</span>${conf ? `<span>${conf}</span>` : ''}${f.glyphs != null ? `<span title="影像上數到的連通元件數">字數 ${f.glyphs}</span>` : ''}${cand}${changed ? `<span style="color:var(--blue)">已修改（辨識值：${esc(showVal(orig))}）</span>` : ''}${ill ? `<span style="color:var(--amber)">已標為無法辨識（辨識值：${esc(showVal(orig))}）</span>` : ''}</div></div>`);
   const img = el.querySelector('.crop img'); if (img) img.onclick = () => lightbox(img.src, f.label);
+  el.querySelector('.ill-btn').onclick = () => { state.rv.ill.has(k) ? state.rv.ill.delete(k) : state.rv.ill.add(k); refreshRow(k); };
+  el.querySelector('.tag-btn').onclick = () => { const prev = state.rv.tagOpen; state.rv.tagOpen = prev === k ? null : k; refreshRow(k); if (prev && prev !== k) refreshRow(prev); };
+  el.querySelectorAll('.tags .chip').forEach(c => c.onclick = () => {
+    if (state.rv.tagOpen !== k) { state.rv.tagOpen = k; return refreshRow(k); }   // 收合時點已選標記 → 先展開
+    const ts = state.rv.tags[k] ||= new Set(); ts.has(c.dataset.t) ? ts.delete(c.dataset.t) : ts.add(c.dataset.t); refreshRow(k);
+  });
   const tg = el.querySelector('.toggle'); if (tg) tg.onclick = () => { state.rv.draft[k] = !state.rv.draft[k]; refreshRow(k); };
-  const inp = el.querySelector('input'); if (inp) { inp.oninput = () => { state.rv.draft[k] = inp.value; inp.classList.toggle('changed', !sameVal(k, f)); updateComposites(); }; inp.onfocus = () => focusField(k, false, true); }
+  const inp = el.querySelector('input:not([disabled])'); if (inp) { inp.oninput = () => { state.rv.draft[k] = inp.value; inp.classList.toggle('changed', !sameVal(k, f)); updateComposites(); }; inp.onfocus = () => focusField(k, false, true); }
   return el;
 }
 function showVal(v) { if (v == null || v === '' || (Array.isArray(v) && !v.length)) return '（空白）'; if (v === true) return '已勾選'; if (v === false) return '未勾選'; return Array.isArray(v) ? v.join(' ') : String(v); }
@@ -555,8 +575,11 @@ function norm(v) { if (v == null || v === '') return null; if (Array.isArray(v))
 function refreshRow(k) { const r = state.rv.rec; const old = $(`.frow[data-k="${k}"]`); const nu = fieldRow(k, r.fields[k]); old.replaceWith(nu); updateComposites(); }
 function updateComposites() {
   const d = state.rv.draft; const g = k => fromDraft(d[k] ?? '', state.rv.rec.fields[k]?.type || 'digits');
-  const dc = $('.composite[data-c=date]'); if (dc) { const y = g('date_year'), m = g('date_month'), dd = g('date_day'); const ok = y != null && m >= 1 && m <= 12 && dd >= 1 && dd <= 31; dc.innerHTML = `<span>民國 ${y ?? '—'} 年 ${m ?? '—'} 月 ${dd ?? '—'} 日</span><b style="color:${ok ? 'inherit' : 'var(--red)'}">${ok ? `${y + 1911}-${String(m).padStart(2, '0')}-${String(dd).padStart(2, '0')}` : '日期不完整'}</b>`; }
-  const ac = $('.composite[data-c=amount]'); if (ac) { const p = ['amt_wan', 'amt_qian', 'amt_bai', 'amt_shi', 'amt_yuan'].map(k => g(k) || 0); const tot = p[0] * 10000 + p[1] * 1000 + p[2] * 100 + p[3] * 10 + p[4]; ac.innerHTML = `<span>萬 ${p[0]} · 仟 ${p[1]} · 佰 ${p[2]} · 拾 ${p[3]} · 元 ${p[4]}</span><b>${fmtMoney(tot)}</b>`; }
+  const anyIll = ks => ks.some(k => state.rv.ill.has(k));
+  const dc = $('.composite[data-c=date]'); if (dc && anyIll(['date_year', 'date_month', 'date_day'])) dc.innerHTML = '<b style="color:var(--amber)">日期含無法辨識欄位</b>';
+  else if (dc) { const y = g('date_year'), m = g('date_month'), dd = g('date_day'); const ok = y != null && m >= 1 && m <= 12 && dd >= 1 && dd <= 31; dc.innerHTML = `<span>民國 ${y ?? '—'} 年 ${m ?? '—'} 月 ${dd ?? '—'} 日</span><b style="color:${ok ? 'inherit' : 'var(--red)'}">${ok ? `${y + 1911}-${String(m).padStart(2, '0')}-${String(dd).padStart(2, '0')}` : '日期不完整'}</b>`; }
+  const ac = $('.composite[data-c=amount]'); if (ac && anyIll(['amt_wan', 'amt_qian', 'amt_bai', 'amt_shi', 'amt_yuan'])) ac.innerHTML = '<b style="color:var(--amber)">金額含無法辨識欄位</b>';
+  else if (ac) { const p = ['amt_wan', 'amt_qian', 'amt_bai', 'amt_shi', 'amt_yuan'].map(k => g(k) || 0); const tot = p[0] * 10000 + p[1] * 1000 + p[2] * 100 + p[3] * 10 + p[4]; ac.innerHTML = `<span>萬 ${p[0]} · 仟 ${p[1]} · 佰 ${p[2]} · 拾 ${p[3]} · 元 ${p[4]}</span><b>${fmtMoney(tot)}</b>`; }
 }
 function focusField(k, scrollImg, fromInput) {
   $$('.frow.focus').forEach(e => e.classList.remove('focus')); $$('.ov.focus').forEach(e => e.classList.remove('focus'));
@@ -566,21 +589,24 @@ function focusField(k, scrollImg, fromInput) {
   state.rv.focus = k;
 }
 async function saveReview(confirmed) {
-  const r = state.rv.rec; const values = {};
-  for (const [k, f] of Object.entries(r.fields)) values[k] = fromDraft(state.rv.draft[k] ?? '', f.type);
+  const r = state.rv.rec; const values = {}; const wasConfirmed = !!r.review?.confirmed;
+  for (const [k, f] of Object.entries(r.fields)) values[k] = state.rv.ill.has(k) ? ILL : fromDraft(state.rv.draft[k] ?? '', f.type);
   if (confirmed) {
     const missing = Object.entries(r.fields).filter(([k, f]) => f.status === 'masked' && (values[k] == null || values[k] === '')).map(([k, f]) => f.label);
     if (missing.length && !confirm(`以下欄位雲端未辨識且尚未填寫：${missing.join('、')}\n仍要確認為空白嗎？`)) return;
   }
   try {
-    const res = await api.put(`/api/records/${state.rv.jid}/${state.rv.rid}/review`, { values, confirmed, reviewer: state.rv.reviewer });
-    toast(confirmed ? `已確認${res.changed.length ? `，修正 ${res.changed.length} 欄` : ''}` : '草稿已儲存', 'ok');
+    const tags = Object.fromEntries(Object.entries(state.rv.tags).filter(([, ts]) => ts.size).map(([k, ts]) => [k, [...ts]]));
+    const res = await api.put(`/api/records/${state.rv.jid}/${state.rv.rid}/review`, { values, confirmed, tags, reviewer: state.rv.reviewer });
+    const nTag = Object.keys(res.review.tags || {}).length;
+    toast((confirmed ? `已確認${res.changed.length ? `，修正 ${res.changed.length} 欄` : ''}` : '草稿已儲存') + (nTag ? `（異常標記 ${nTag} 欄）` : ''), 'ok');
     refreshStatus();
     if (confirmed) {
       const j = await api.get(`/api/jobs/${state.rv.jid}`); state.rv.job = j;
       const cur = j.records.indexOf(state.rv.rid);
-      const nxt = j.records_detail.slice(cur + 1).find(x => x.status === 'OK' && x.needs_review && !x.confirmed) || j.records_detail.find(x => x.status === 'OK' && x.needs_review && !x.confirmed) || j.records_detail.slice(cur + 1).find(x => x.status === 'OK' && !x.confirmed);
-      if (nxt) { state.rv.rid = nxt.rec_id; nav(`#/review/${state.rv.jid}/${nxt.rec_id}`); } else { await loadRecord(); toast('這個批次沒有其他待確認的紀錄了 🎉', 'ok'); }
+      // 重新確認（例：補異常標記）時依序往下一張走，不跳去別處的待確認紀錄
+      const nxt = wasConfirmed ? j.records_detail.slice(cur + 1).find(x => x.status === 'OK') : j.records_detail.slice(cur + 1).find(x => x.status === 'OK' && x.needs_review && !x.confirmed) || j.records_detail.find(x => x.status === 'OK' && x.needs_review && !x.confirmed) || j.records_detail.slice(cur + 1).find(x => x.status === 'OK' && !x.confirmed);
+      if (nxt) { state.rv.rid = nxt.rec_id; nav(`#/review/${state.rv.jid}/${nxt.rec_id}`); } else { await loadRecord(); toast(wasConfirmed ? '已是這個批次最後一張' : '這個批次沒有其他待確認的紀錄了 🎉', 'ok'); }
     } else await loadRecord();
   } catch (e) { toast('儲存失敗：' + e.message, 'err'); }
 }
@@ -635,7 +661,7 @@ async function viewEval() {
       <label class="opt"><input type="radio" name="gt" value="review" ${ev.gt === 'review' ? 'checked' : ''}> <span><b>覆核確認值</b> — 不需另備真值檔；只計算已確認的紀錄</span></label>
       ${ev.gts.map(g => `<label class="opt" style="margin-top:6px"><input type="radio" name="gt" value="${esc(g.name)}" ${ev.gt === g.name ? 'checked' : ''}> <span><b>${esc(g.name)}</b> <span class="tiny">${g.records} 筆 · ${g.mtime}</span> <a href="javascript:void 0" class="tiny" data-delgt="${esc(g.name)}">刪除</a></span></label>`).join('')}
       <hr><div class="row center wrap" style="gap:8px"><input type="file" id="gtfile" accept=".csv,.json,.tsv,.txt" hidden><button class="btn sm" id="gt-upload">上傳真值檔（CSV / JSON）</button><a class="btn sm" href="/api/gt/template.csv">下載 CSV 範本</a></div>
-      <div class="tiny" style="margin-top:8px">CSV 第一列為欄名：檔名、民國年、月、日、原樂捐表編號、內壇類別（填 18/17/16/15/其它）、其它內容、功德主姓名1、功德主姓名2、燄口齋堂數、外壇功德主、自由樂捐總額、捐款人姓名。以「檔名」對應影像（副檔名可省略）。也接受 tests/gt.json 格式。</div></div>
+      <div class="tiny" style="margin-top:8px">CSV 第一列為欄名：檔名、民國年、月、日、原樂捐表編號、內壇類別（填 18/17/16/15/其它）、其它內容、功德主姓名1、功德主姓名2、燄口齋堂數、外壇功德主、自由樂捐總額、捐款人姓名。以「檔名」對應影像（副檔名可省略）。空白格 = 原件空白；人也讀不出的欄位填 <b>?</b> 或「無法辨識」（不計入精準度，引擎若未標記則列為警示）。填寫方式異常可加一欄「異常標記」，格式 <code>欄位:標記,標記;欄位:標記</code>（例 <code>萬:非標準格式;姓名1:塗改</code>；標記：${Object.values(state.status.review_tags || {}).join('、')}），值仍填填寫者原意。也接受 tests/gt.json 格式。</div></div>
     <div class="card"><h2>要比較的批次</h2><div id="ev-jobs">${state.jobs.filter(j => j.status !== 'queued').map(j => { const eb = ENGINE_BADGE[j.engine] || ['?', 'gray']; return `<label class="opt" style="padding:4px 0"><input type="checkbox" value="${j.id}" ${ev.jobs.has(j.id) ? 'checked' : ''}> <span>${esc(j.name || j.id)} <span class="badge ${eb[1]}">${eb[0]}</span> <span class="tiny">${fmtTime(j.created_at)} · ${j.progress.total} 張 · 已確認 ${j.totals.confirmed || 0}</span></span></label>`; }).join('') || '<span class="muted">尚無批次</span>'}</div>
       <div style="margin-top:12px"><button class="btn primary" id="ev-run">計算</button> <span class="tiny">提示：在「辨識」頁對同一批次按「重跑」，即可用另一個引擎產生可並排比較的批次。</span></div></div></div>
   <div id="ev-result"></div>`;
@@ -661,7 +687,7 @@ function renderEval(res) {
     const eb = ENGINE_BADGE[m.engine] || ['?', 'gray'];
     return `<div><div class="row center" style="gap:8px;margin:10px 0"><b>${esc(m.name || m.job_id)}</b><span class="badge ${eb[1]}">${eb[0]}</span>${m.privacy && m.engine !== 'local' ? `<span class="pill muted">${m.privacy === 'strict' ? '強化遮蔽' : '標準遮蔽'}</span>` : ''}<span class="tiny">${m.n_ok}/${m.n_records} 張成功${m.n_rejected ? `・拒收 ${m.n_rejected}` : ''}${m.n_error ? `・錯誤 ${m.n_error}` : ''}</span></div>
       <div class="metric-grid">
-        ${card('精準度（欄位級）', pct(m.accuracy), m.fields_total ? `${m.correct}/${m.fields_total} 欄位正確 · 比對 ${m.matched} 張` : '沒有可比對的基準（請先覆核確認或上傳真值檔）', m.accuracy == null ? '' : m.accuracy >= 98 ? 'good' : m.accuracy >= 90 ? 'warn' : 'bad')}
+        ${card('精準度（欄位級）', pct(m.accuracy), m.fields_total ? `${m.correct}/${m.fields_total} 欄位正確 · 比對 ${m.matched} 張${m.illegible ? ` · 另 ${m.illegible} 欄人工無法辨識（不計）` : ''}${m.accuracy_excl_overflow != null ? ` · 排除超出格線 ${m.accuracy_excl_overflow}%` : ''}` : '沒有可比對的基準（請先覆核確認或上傳真值檔）', m.accuracy == null ? '' : m.accuracy >= 98 ? 'good' : m.accuracy >= 90 ? 'warn' : 'bad')}
         ${card('靜默錯誤', m.fields_total ? m.wrong_silent : '—', m.fields_total ? `答錯又沒被攔下 · 另有 ${m.wrong_flagged} 個錯誤已標記待覆核（${pct(m.silent_rate)} 靜默率）` : '', m.fields_total ? (m.wrong_silent === 0 ? 'good' : 'bad') : '')}
         ${card('需人工複核比例', pct(m.review_rate), `${m.records_need_review}/${m.n_ok} 張有待確認欄位 · 欄位級 ${pct(m.field_flag_rate)}（${m.fields_flagged}/${m.fields_all}）`)}
         ${card('速度', m.mean_elapsed_s != null ? m.mean_elapsed_s + ' 秒/張' : '—', `中位數 ${m.median_elapsed_s ?? '—'} 秒 · 批次吞吐約 ${m.throughput_per_hour ?? '—'} 張/小時${m.wall_s ? ` · 全批 ${m.wall_s} 秒` : ''}`)}
@@ -672,11 +698,22 @@ function renderEval(res) {
   const allFields = {}; J.forEach(m => Object.entries(m.per_field).forEach(([k, pf]) => allFields[k] = pf.label));
   if (Object.keys(allFields).length) {
     html += `<div class="card"><h2>各欄位正確率</h2><div class="table-wrap"><table><tr><th>欄位</th>${J.map(m => `<th>${esc(m.name || m.job_id)}</th>`).join('')}</tr>
-      ${Object.entries(allFields).map(([k, lab]) => `<tr><td>${esc(lab)}<div class="tiny">${k}</div></td>${J.map(m => { const pf = m.per_field[k]; if (!pf) return '<td class="muted">—</td>'; const c = pf.accuracy >= 99 ? 'var(--green)' : pf.accuracy >= 90 ? 'var(--amber)' : 'var(--red)'; return `<td><div class="row center" style="gap:8px"><b style="color:${c};min-width:52px">${pf.accuracy}%</b><div class="bar mini grow" style="max-width:160px"><i style="width:${pf.accuracy}%;background:${c}"></i></div><span class="tiny">${pf.correct}/${pf.n}${pf.silent ? ` · <span class="errkind silent">靜默 ${pf.silent}</span>` : ''}${pf.flagged ? ` · 已標記 ${pf.flagged}` : ''}</span></div></td>`; }).join('')}</tr>`).join('')}</table></div></div>`;
+      ${Object.entries(allFields).map(([k, lab]) => `<tr><td>${esc(lab)}<div class="tiny">${k}</div></td>${J.map(m => { const pf = m.per_field[k]; if (!pf) return '<td class="muted">—</td>'; const illTxt = `${pf.illegible ? ` · 無法辨識 ${pf.illegible}` : ''}${pf.warn ? ` · <span class="errkind flagged">⚠ 警示 ${pf.warn}</span>` : ''}`; if (pf.accuracy == null) return `<td><span class="tiny">${illTxt.slice(3)}</span></td>`; const c = pf.accuracy >= 99 ? 'var(--green)' : pf.accuracy >= 90 ? 'var(--amber)' : 'var(--red)'; return `<td><div class="row center" style="gap:8px"><b style="color:${c};min-width:52px">${pf.accuracy}%</b><div class="bar mini grow" style="max-width:160px"><i style="width:${pf.accuracy}%;background:${c}"></i></div><span class="tiny">${pf.correct}/${pf.n}${pf.silent ? ` · <span class="errkind silent">靜默 ${pf.silent}</span>` : ''}${pf.flagged ? ` · 已標記 ${pf.flagged}` : ''}${illTxt}</span></div></td>`; }).join('')}</tr>`).join('')}</table></div></div>`;
+  }
+  const allTags = {}; J.forEach(m => Object.entries(m.per_tag || {}).forEach(([t, pt]) => allTags[t] = pt.label));
+  if (Object.keys(allTags).length > 1 || !allTags.__clean__ && Object.keys(allTags).length) {
+    const order = ['__clean__', ...Object.keys(state.status.review_tags || {})].filter(t => allTags[t]);
+    html += `<div class="card"><h2>依填寫狀況</h2><div class="tiny" style="margin-bottom:8px">依覆核者的異常標記分組（一欄可同時屬於多組）。<b>攔截率</b>＝該組欄位中引擎沒有「有把握」作答、而是標記待覆核的比例（含人工也讀不出的）——異常填寫時，攔下比猜對更重要。超出格線的字在裁切框外，引擎看不到，偏向模板 ROI 問題。</div><div class="table-wrap"><table><tr><th>填寫狀況</th>${J.map(m => `<th>${esc(m.name || m.job_id)}</th>`).join('')}</tr>
+      ${order.map(t => `<tr><td>${esc(allTags[t])}</td>${J.map(m => { const pt = (m.per_tag || {})[t]; if (!pt) return '<td class="muted">—</td>';
+        const c = pt.accuracy == null ? 'var(--muted)' : pt.accuracy >= 99 ? 'var(--green)' : pt.accuracy >= 90 ? 'var(--amber)' : 'var(--red)';
+        return `<td><b style="color:${c}">${pct(pt.accuracy)}</b> <span class="tiny">${pt.correct}/${pt.n}${pt.silent ? ` · <span class="errkind silent">靜默 ${pt.silent}</span>` : ''}${pt.illegible ? ` · 無法辨識 ${pt.illegible}` : ''}${t !== '__clean__' ? ` · 攔截率 <b>${pct(pt.catch_rate)}</b>（${pt.caught}/${pt.total}）` : ''}</span></td>`; }).join('')}</tr>`).join('')}</table></div></div>`;
   }
   const errs = J.flatMap(m => m.errors.map(e => ({ ...e, job: m.name || m.job_id })));
-  if (errs.length) html += `<div class="card"><h2>錯誤清單（${errs.length}）</h2><div class="table-wrap"><table><tr><th>類型</th><th>批次</th><th>檔名</th><th>欄位</th><th>基準值</th><th>辨識值</th><th>系統狀態</th></tr>
-    ${errs.map(e => `<tr><td class="errkind ${e.kind}">${e.kind === 'silent' ? '★ 靜默錯誤' : '已標記'}</td><td class="small">${esc(e.job)}</td><td class="small">${esc(e.file)}</td><td>${esc(e.label)}</td><td>${esc(e.want)}</td><td>${esc(e.got)}</td><td class="small">${esc((ST[e.status] || [e.status])[0])}</td></tr>`).join('')}</table></div></div>`;
+  if (errs.length) html += `<div class="card"><h2>錯誤清單（${errs.length}）</h2><div class="table-wrap"><table><tr><th>類型</th><th>批次</th><th>檔名</th><th>欄位</th><th>基準值</th><th>辨識值</th><th>系統狀態</th><th>異常標記</th></tr>
+    ${errs.map(e => `<tr><td class="errkind ${e.kind}">${e.kind === 'silent' ? '★ 靜默錯誤' : '已標記'}</td><td class="small">${esc(e.job)}</td><td class="small">${esc(e.file)}</td><td>${esc(e.label)}</td><td>${esc(e.want)}</td><td>${esc(e.got)}</td><td class="small">${esc((ST[e.status] || [e.status])[0])}</td><td class="small">${esc((e.tags || []).join('、'))}</td></tr>`).join('')}</table></div></div>`;
+  const warns = J.flatMap(m => (m.warnings || []).map(e => ({ ...e, job: m.name || m.job_id })));
+  if (warns.length) html += `<div class="card"><h2>⚠ 警示：人工無法辨識，引擎卻未標記（${warns.length}）</h2><div class="tiny" style="margin-bottom:8px">沒有正解可比，不計入精準度與靜默率；但引擎對人都讀不出的欄位給出「有把握」的答案（含判為空白），代表過度自信，值得留意。</div><div class="table-wrap"><table><tr><th>批次</th><th>檔名</th><th>欄位</th><th>辨識值</th><th>系統狀態</th><th>異常標記</th></tr>
+    ${warns.map(e => `<tr><td class="small">${esc(e.job)}</td><td class="small">${esc(e.file)}</td><td>${esc(e.label)}</td><td>${esc(e.got)}</td><td class="small">${esc((ST[e.status] || [e.status])[0])}</td><td class="small">${esc((e.tags || []).join('、'))}</td></tr>`).join('')}</table></div></div>`;
   wrap.innerHTML = html;
 }
 

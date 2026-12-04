@@ -136,12 +136,21 @@ kbd{font:11px ui-monospace,Menlo,monospace;background:#f3f4f6;border:1px solid v
 .ov.st-warn{border-color:#d4a72c}.ov.st-warn .tag{background:#d4a72c}
 .ov.st-bad{border-color:var(--red)}.ov.st-bad .tag{background:var(--red)}
 .ov.mask{border:0;background:repeating-linear-gradient(45deg,rgba(80,80,80,.35) 0 6px,rgba(80,80,80,.15) 6px 12px);cursor:default}
+.imgwrap.no-ov .ov{display:none}
 .ov.mask .tag{background:#57606a;top:auto;bottom:-18px;border-radius:0 0 3px 3px}
 .fields .pb{padding:0 0 60px}
 .fgroup{border-bottom:1px solid var(--line2);padding:8px 12px 10px}
 .fgroup h4{margin:0 0 6px;font-size:12px;color:var(--muted);text-transform:none;display:flex;justify-content:space-between;align-items:center}
 .frow{display:grid;grid-template-columns:120px 1fr;gap:6px 10px;align-items:center;padding:6px 6px;border-radius:8px;margin:2px -6px}
 .frow.flag{background:#fff8f0}
+.frow.ill{background:#fdf6e3}
+.frow .ill-btn{margin-left:6px;padding:1px 7px;font-size:11px}
+.frow .ill-btn.on{background:#d4a72c;border-color:#d4a72c;color:#fff}
+.frow .tag-btn{padding:1px 7px;font-size:11px}
+.frow .tag-btn.on{background:#6f42c1;border-color:#6f42c1;color:#fff}
+.frow .tags{grid-column:1/-1;display:flex;gap:4px;flex-wrap:wrap}
+.frow .tags .chip{font:inherit;font-size:11px;padding:1px 8px;border-radius:10px;border:1px solid var(--line2);background:transparent;color:var(--muted);cursor:pointer}
+.frow .tags .chip.on{background:#efe8fb;border-color:#6f42c1;color:#6f42c1}
 .frow.focus{outline:2px solid #b6d4fe}
 .frow .lab{font-size:12.5px}
 .frow .lab .k{display:block;font-size:10px;color:var(--muted2)}

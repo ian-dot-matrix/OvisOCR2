@@ -69,6 +69,7 @@ def status():
                 profile_label={'local': '地端版', 'cloud': '雲端版', 'both': '評測版（地端＋雲端）'}[S.profile],
                 engines=engines_allowed(), local=LOCAL.public(), cloud=CLOUD.public(), settings=S.public(),
                 templates=[dict(id=t.id, name=t.name, version=t.version) for t in TPLS],
+                review_tags=scoring.TAGS,
                 running={k: v for k, v in RUNNER.current.items()},
                 counts=dict(jobs=len(jobs), records=sum(len(j['records']) for j in jobs),
                             need_review=sum(j['totals'].get('needs_review', 0) for j in jobs)),
@@ -305,9 +306,11 @@ def put_review(jid: str, rid: str, body: dict = Body(...)):
     changed = []
     for k, v in values.items():
         f = r['fields'].get(k)
-        if not f: continue
+        if not f or v == scoring.ILL: continue   # 標為無法辨識不算「修正」，另存於 illegible
         if scoring.norm(v, f['type']) != scoring.norm(f.get('value'), f['type']): changed.append(k)
-    r['review'] = dict(confirmed=bool(body.get('confirmed')), values=values, changed=changed,
+    illegible = [k for k, v in values.items() if v == scoring.ILL and k in r['fields']]
+    tags = scoring.clean_tags(body.get('tags'), r['fields'])
+    r['review'] = dict(confirmed=bool(body.get('confirmed')), values=values, changed=changed, illegible=illegible, tags=tags,
                        by=(body.get('reviewer') or '').strip()[:40], at=now_iso())
     STORE.save_rec(r)
     j = STORE.get_job(jid); STORE.recount(j)
