@@ -224,6 +224,7 @@ def build_fields(passes, tpl, keys, crops, prev_fields=None):
        共識 + 欄位約束 + 影像訊號 三者制衡；不確定就標記，不硬選。"""
     fields = dict(prev_fields or {})
     raws = [p['raw'] for p in passes]
+    reads_cb = all(p.get('reads_checkbox', True) for p in passes)
     for k in keys:
         roi = tpl.rois[k]; t = roi['type']
         c, cov = crops.get(k, (None, 0.0))
@@ -234,6 +235,12 @@ def build_fields(passes, tpl, keys, crops, prev_fields=None):
         confs = [float((r.get('confidence') or {}).get(k, 1.0) or 0) for r in raws]
         self_conf = round(min(confs), 2) if confs else None
         ent['raw'] = vals; ent['self_conf'] = self_conf
+        if t == 'checkbox' and not reads_cb:
+            # 純 OCR 引擎（Google）讀不出勾選：只用墨跡密度，門檻與地端 src/run.py 相同
+            local_st, ratio = F.checkbox_state(c)
+            ent.update(value=bool(local_st), status='ok', ink=ratio, raw=None, self_conf=None,
+                       confidence=1.0 if (ratio > 0.16 or ratio < 0.05) else 0.5)
+            fields[k] = ent; continue
         if t == 'checkbox':
             local_st, ratio = F.checkbox_state(c)
             model_vals = [bool(v) for v in vals]

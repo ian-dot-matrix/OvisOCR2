@@ -222,18 +222,20 @@ class DocAIEngine(_GoogleOCR):
 
     def __init__(self, settings):
         super().__init__(settings)
-        self._creds = None; self._lock = threading.Lock()
+        self._creds = None; self._lock = threading.Lock(); self._miss_at = 0.0
+
+    NEG_TTL_S = 30   # 找不到憑證時，30 秒內不再重找（/api/status 每次輪詢都會問；非 GCP 主機上探測 metadata 伺服器可能卡數秒）
 
     def _credentials(self):
         """Application Default Credentials（gcloud auth application-default login）。Document AI 不收 API 金鑰。
-           只快取成功的結果 —— 執行中才登入也能生效，不必重啟。"""
+           成功的結果永久快取；失敗只快取 NEG_TTL_S 秒 —— 執行中才登入也能生效，不必重啟。"""
         with self._lock:
-            if self._creds is None:
+            if self._creds is None and time.time() - self._miss_at >= self.NEG_TTL_S:
                 try:
                     import google.auth
                     self._creds, _ = google.auth.default(scopes=SCOPES, quota_project_id=self.s.get('docai_quota_project'))
                 except Exception:
-                    pass
+                    self._miss_at = time.time()
             return self._creds
 
     @property
