@@ -124,7 +124,7 @@ class Runner:
 
         ta = time.time()
         ids = job.get('template_ids') or []           # 空 = 自動：全部模板逐一嘗試
-        cands = [t for t in self.templates if t.id in ids] if ids else self.templates
+        cands = [t for t in self.templates if t.id in ids] if ids else [t for t in self.templates if t.active]
         if not cands: raise AlignError(f'批次指定的模板已不存在：{"、".join(ids)}')
         tpl, mapper, diag, img = imaging.align_any(img, cands)
         rec['template'] = tpl.name; rec['template_version'] = tpl.version; rec['template_id'] = tpl.id

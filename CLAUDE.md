@@ -99,7 +99,25 @@ guidance in error messages).
 
 `app/formtpl.py` loads every `template/*.json` at startup; `app/imaging.align_any()` tries each in
 order and only rejects if *all* fail. Adding a new form variant is just dropping in a new template
-JSON — no code change needed on the app side. The CLI (`src/run.py`) is single-template only
+JSON — no code change needed on the app side.
+
+**Identity regions.** With 20+ 法會 a year sharing near-identical grids, row lines alone can't tell
+forms apart (the 2025 先修三 aligned to the 2026 先修 B template at 19/24 rows). A template may carry
+`identity`: printed header regions (`u1..v2`, `text`, a base64 grayscale `patch` captured from the
+reference image, `ppu`), checked at the end of `align()` by normalized cross-correlation
+(`identity_min`, default 0.6). The search window (`IDENTITY_SEARCH`, 0.06 × 0.10 table widths) is wide
+because headers and tables are printed in separate passes and drift between print runs. Pick
+high-contrast black printed text: colored text on a banner washes out in grayscale photocopies.
+
+**Template editor backend (`app/tpledit.py`, `/api/tpl-drafts*`).** Draft → calibrate → collision test →
+publish. Published templates are never edited in place: a new version supersedes the old one, which
+only gets `status: "retired"` (still loaded so old records' review pages resolve, but excluded from
+auto-detect and new jobs). Publishing requires a passing collision test bound to a hash of the draft:
+the draft must accept its own samples, reject every other active template's samples, and no other
+template may accept the draft's samples. Sample corpora live in `data/tpl_samples/<id>/`, stored only
+after masking every `pii` field (`scrub()` keeps printed rule lines so the samples still align). Edit
+endpoints need `X-Admin-Token` if `OCR_ADMIN_TOKEN` is set, otherwise loopback clients only.
+`OCR_TEMPLATE_DIR` overrides `template/` (use it with `OCR_DATA_DIR` to test publishing in a sandbox). The CLI (`src/run.py`) is single-template only
 (hardcoded `neitan_v1.json`); pass `tpl=` explicitly to `process()` to use a different one from a
 script.
 

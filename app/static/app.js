@@ -195,10 +195,11 @@ function templateLabel(sel) {
 function renderTemplateSelect() {
   const el = $('#tplsel'); if (!el) return;
   const groups = {};
-  for (const t of state.templates) (groups[t.name] = groups[t.name] || []).push(t);
-  if (state.rec.template && !state.templates.some(t => state.rec.template === t.id || state.rec.template === 'form:' + t.name)) state.rec.template = '';
+  const live = state.templates.filter(t => t.status !== 'retired');   // 已被新版取代的模板只留給舊紀錄的覆核頁
+  for (const t of live) (groups[t.name] = groups[t.name] || []).push(t);
+  if (state.rec.template && !live.some(t => state.rec.template === t.id || state.rec.template === 'form:' + t.name)) state.rec.template = '';
   const opt = (v, label) => `<option value="${esc(v)}" ${state.rec.template === v ? 'selected' : ''}>${esc(label)}</option>`;
-  el.innerHTML = opt('', `自動判斷（依序嘗試全部 ${state.templates.length} 個模板，取格線最吻合者）`) +
+  el.innerHTML = opt('', `自動判斷（依序嘗試全部 ${live.length} 個模板，取格線最吻合者）`) +
     Object.entries(groups).map(([name, ts]) => `<optgroup label="${esc(name)}">` +
       (ts.length > 1 ? opt('form:' + name, `${name} — 所有版本（${ts.map(t => t.version).join('／')}，自動判斷）`) : '') +
       ts.map(t => opt(t.id, `${t.version} · ${t.file}`)).join('') + '</optgroup>').join('');

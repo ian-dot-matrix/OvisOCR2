@@ -65,13 +65,20 @@ def align_auto(img, tpl):
     m, d = align(img, tpl); d['deskew_deg'] = 0.0
     return m, d, img
 
-def align(img, tpl):
-    """回傳 (mapper, diag)。mapper(u,v)->(x,y) 像素座標。"""
+def detect_lines(img):
+    """偵測印刷表格的直線與橫線位置（像素）。回傳 (直線 x 清單, 橫線 y 清單)。
+       align() 與網頁模板編輯器共用，編輯器據此讓框線吸附、讓使用者點選錨定列線。"""
     h, w = img.shape[:2]
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     bw = cv2.adaptiveThreshold(g, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 25, 15)
-    vp, vs = _peaks(_lines(bw, False, w, h), 0.35)
-    hp, hs = _peaks(_lines(bw, True,  w, h), 0.40)
+    vp, _ = _peaks(_lines(bw, False, w, h), 0.35)
+    hp, _ = _peaks(_lines(bw, True,  w, h), 0.40)
+    return vp, hp
+
+def align(img, tpl):
+    """回傳 (mapper, diag)。mapper(u,v)->(x,y) 像素座標。"""
+    h, w = img.shape[:2]
+    vp, hp = detect_lines(img)
     if len(vp) < 2 or len(hp) < 2:
         raise AlignError(f"找不到表格外框 (vlines={len(vp)}, hlines={len(hp)})")
 
@@ -132,7 +139,56 @@ def align(img, tpl):
                 y_unit=float(yunit), rows_matched=len(pairs),
                 scale_ratio=round(float(yunit / yunit_guess), 4),
                 vlines=vp, hlines=hp)
+
+    # 同一套格線、不同法會／年度（例：2025 與 2026 先修法會）列線幾乎相同，格線本身分不出來；
+    # 模板若登錄了「識別區」（表頭標題等印刷字樣的參考影像），每一區都要比對得上才算這張表。
+    # 模板未指定則不檢查。
+    ident = tpl.get("identity")
+    if ident:
+        need_s = float(tpl.get("identity_min", IDENTITY_MIN))
+        scores = [identity_score(img, mapper, tw, r) for r in ident]
+        diag["identity"] = [round(s, 3) for s in scores]
+        bad = [(r.get("text") or f"#{i+1}", s) for i, (r, s) in enumerate(zip(ident, scores)) if s < need_s]
+        if bad:
+            raise AlignError("表頭識別區不符（" + "、".join(f"「{t}」{s:.2f}" for t, s in bad)
+                             + f"，門檻 {need_s:.2f}）—— 格線相同但可能是別場法會／別年度的表")
     return mapper, diag
+
+# ── 識別區：印刷字樣的參考影像比對 ────────────────────────────
+IDENTITY_MIN = 0.6         # 2026 先修 B 版標題：同版 0.83–1.00，2025 版 ≤0.31
+IDENTITY_PPU = 600.0       # 參考影像的解析度：每單位表寬幾像素（比對前兩邊都縮放到這個尺度）
+IDENTITY_SEARCH = (0.06, 0.10)   # 搜尋邊界（左右, 上下；表寬比例）。表頭與表格常分次套印，同一張表不同批次
+                                 # 的相對位置實測：2025 先修上下差 0.05、2026 先修 B 版上下差 >0.06 表寬
+
+def _identity_gray(img, mapper, tw, r, margin, ppu):
+    h, w = img.shape[:2]
+    x1, y1 = mapper(r["u1"], r["v1"]); x2, y2 = mapper(r["u2"], r["v2"])
+    mx, my = (margin, margin) if isinstance(margin, (int, float)) else margin
+    mx, my = mx * tw, my * tw
+    X1, Y1 = max(0, int(round(x1 - mx))), max(0, int(round(y1 - my)))
+    X2, Y2 = min(w, int(round(x2 + mx))), min(h, int(round(y2 + my)))
+    if X2 - X1 < 4 or Y2 - Y1 < 4: return None
+    g = cv2.cvtColor(img[Y1:Y2, X1:X2], cv2.COLOR_BGR2GRAY)
+    s = ppu / tw
+    g = cv2.resize(g, None, fx=s, fy=s, interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_CUBIC)
+    return cv2.GaussianBlur(g, (3, 3), 0)
+
+def identity_patch(img, mapper, tw, r, ppu=IDENTITY_PPU):
+    """從參考影像擷取識別區，回傳 PNG base64（存進模板 JSON）。"""
+    import base64
+    g = _identity_gray(img, mapper, tw, r, 0.0, ppu)
+    if g is None: raise ValueError("識別區太小或超出影像")
+    ok, buf = cv2.imencode(".png", g)
+    return base64.b64encode(buf.tobytes()).decode("ascii")
+
+def identity_score(img, mapper, tw, r):
+    """識別區比對分數（正規化相關係數 0–1，越高越像）。"""
+    import base64
+    p = cv2.imdecode(np.frombuffer(base64.b64decode(r["patch"]), np.uint8), cv2.IMREAD_GRAYSCALE)
+    c = _identity_gray(img, mapper, tw, r, tuple(r.get("search") or IDENTITY_SEARCH), float(r.get("ppu", IDENTITY_PPU)))
+    if p is None or c is None or c.shape[0] < p.shape[0] or c.shape[1] < p.shape[1]: return 0.0
+    if float(p.std()) < 1.0: return 0.0          # 空白參考影像沒有鑑別力
+    return max(0.0, float(cv2.matchTemplate(c, p, cv2.TM_CCOEFF_NORMED).max()))
 
 def crop(img, mapper, roi, pad=3):
     """回傳 (影像, 覆蓋率)。覆蓋率 = 實際取到的面積 / 模板要求的面積。

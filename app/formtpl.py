@@ -13,6 +13,14 @@ class Template:
         self.version = self.data.get('version', path.stem)
         self.id = path.stem
         self.rois = self.data['rois']
+        # status: active（預設）／retired（被新版取代：仍載入，讓舊紀錄的覆核頁找得到欄位定義，
+        # 但不再參與自動判斷，新批次也不能指定）
+        self.status = self.data.get('status', 'active')
+        self.event = self.data.get('event') or {}
+
+    @property
+    def active(self):
+        return self.status != 'retired'
 
     @property
     def never_keys(self):            # 永不辨識、永不儲存（身分證字號）
@@ -42,7 +50,9 @@ class Template:
         return dict(id=self.id, name=self.name, version=self.version, file=self.path.name,
                     fields={k: {kk: vv for kk, vv in r.items()} for k, r in self.rois.items()},
                     never_keys=self.never_keys, name_keys=self.name_keys,
-                    anchor=self.data.get('anchor'))
+                    anchor=self.data.get('anchor'), status=self.status, event=self.event,
+                    supersedes=self.data.get('supersedes'),
+                    identity=[{k: v for k, v in r.items() if k != 'patch'} for r in self.data.get('identity') or []])
 
 def load_all():
     tpls = [Template(p) for p in sorted(TEMPLATE_DIR.glob('*.json'))]

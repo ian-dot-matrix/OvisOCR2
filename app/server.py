@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 import subprocess, platform
 from .config import Settings, DATA, ROOT, PROFILES
-from . import formtpl, imaging, scoring, export
+from . import formtpl, imaging, scoring, export, tpledit
 from .store import Store, now_iso
 from .runner import Runner, ENGINE_INFO
 from .engines.local_engine import LocalEngine
@@ -149,9 +149,11 @@ def _resolve_templates(sel):
        'form:<名稱>' = 該表種的所有版本；其他 = 單一模板檔（檔名去副檔名）。"""
     sel = (sel or '').strip()
     if not sel: return []
-    ids = ([t.id for t in TPLS if t.name == sel[5:]] if sel.startswith('form:')
+    ids = ([t.id for t in TPLS if t.name == sel[5:] and t.active] if sel.startswith('form:')
            else [t.id for t in TPLS if t.id == sel])
     if not ids: raise HTTPException(400, f'找不到模板：{sel}')
+    old = [t for t in TPLS if t.id in ids and not t.active]
+    if old: raise HTTPException(400, f'模板 {old[0].id} 已被 {old[0].data.get("superseded_by") or "新版"} 取代，請改選新版')
     return ids
 
 def _job_model(engine):
@@ -395,6 +397,147 @@ def export_preview(jobs: str = '', scope: str = 'all'):
         elif scope == 'ok': recs = [r for r in recs if r.get('status') == 'OK']
         rows += export.rows_for(j, recs)
     return dict(columns=export.COLS, rows=rows[:200], total=len(rows))
+
+# ── 模板編輯器 ─────────────────────────────────────────────
+# 寫入 template/ 會改變所有人的辨識結果，故需管理權限：設了 OCR_ADMIN_TOKEN 就要帶
+# X-Admin-Token 標頭；沒設則只接受本機連線（預設 --host 127.0.0.1）。
+_LOOPBACK = {'127.0.0.1', '::1', 'localhost'}
+
+def _admin(request: Request):
+    tok = os.environ.get('OCR_ADMIN_TOKEN')
+    if tok:
+        if request.headers.get('x-admin-token') != tok: raise HTTPException(403, '需要管理權限（X-Admin-Token）')
+    elif (request.client.host if request.client else '') not in _LOOPBACK:
+        raise HTTPException(403, '模板編輯只限本機操作；遠端使用請設定 OCR_ADMIN_TOKEN')
+
+def _tpl(tid):
+    t = next((t for t in TPLS if t.id == tid), None)
+    if not t: raise HTTPException(404, f'找不到模板：{tid}')
+    return t
+
+def _draft_call(fn, *a, **kw):
+    try: return fn(*a, **kw)
+    except KeyError: raise HTTPException(404, '找不到草稿')
+    except tpledit.EditError as e: raise HTTPException(400, str(e))
+
+async def _pages(files, page=0):
+    """上傳檔 → [(頁名, 影像)]；page>0 只取該頁（PDF 第幾頁，從 1 起）。"""
+    out = []
+    for f in files:
+        try: pages = imaging.decode_upload(f.filename or 'x.png', await f.read())
+        except Exception as e: raise HTTPException(400, f'{f.filename}: 無法讀取（{e}）')
+        out += [p for p in pages if p[1] is not None]
+    if page: out = out[page - 1:page]
+    if not out: raise HTTPException(400, '沒有可用的影像頁')
+    return out
+
+def _reload_templates():
+    TPLS[:] = formtpl.load_all()          # 原地替換：Runner 持有同一個 list
+
+@app.get('/api/tpl-catalog')
+def tpl_catalog():
+    return tpledit.catalog(TPLS)
+
+@app.get('/api/templates/{tid}/samples')
+def tpl_samples(tid: str):
+    _tpl(tid); return dict(samples=tpledit.template_samples(tid))
+
+@app.post('/api/templates/{tid}/samples')
+async def tpl_add_samples(tid: str, request: Request, files: List[UploadFile] = File(...)):
+    _admin(request); t = _tpl(tid)
+    return dict(results=tpledit.add_template_samples(t, await _pages(files)))
+
+@app.get('/api/templates/{tid}/samples/{name}')
+def tpl_sample_file(tid: str, name: str):
+    _tpl(tid); p = _draft_call(tpledit.safe_sample_path, tpledit.SAMPLES / tid, name)
+    if not p.exists(): raise HTTPException(404)
+    return FileResponse(p)
+
+@app.delete('/api/templates/{tid}/samples/{name}')
+def tpl_delete_sample(tid: str, name: str, request: Request):
+    _admin(request); _tpl(tid)
+    _draft_call(tpledit.delete_sample, _draft_call(tpledit.safe_sample_path, tpledit.SAMPLES / tid, name))
+    return dict(ok=True)
+
+@app.get('/api/tpl-drafts')
+def drafts_list():
+    return tpledit.list_drafts()
+
+@app.post('/api/tpl-drafts')
+async def drafts_create(request: Request, file: UploadFile = File(...), base: str = Form(''), supersede: bool = Form(False),
+                        page: int = Form(1), name: str = Form(''), event_type: str = Form(''), event_year: str = Form(''),
+                        event_session: str = Form('')):
+    """上傳一張樣本頁（最好空白表）建立草稿。base=起始模板 id；supersede=true 表示這是 base 的新版
+       （發佈後 base 停用）；否則是新法會／新年度的表，識別區要重新框。"""
+    _admin(request)
+    b = _tpl(base) if base else None
+    if supersede and not b: raise HTTPException(400, '取代舊版需要指定起始模板')
+    if b and supersede and not b.active: raise HTTPException(400, f'{b.id} 已停用，不能再被取代')
+    (_, img), = await _pages([file], max(1, page))
+    year = int(event_year) if event_year.strip().isdigit() else None
+    d = _draft_call(tpledit.create, img, base=b, supersedes=b if supersede else None,
+                    event=dict(type=event_type.strip(), year=year, session=event_session.strip()), name=name.strip())
+    return tpledit.public(d)
+
+@app.get('/api/tpl-drafts/{did}')
+def drafts_get(did: str):
+    d = _draft_call(tpledit.load, did)
+    err, warn = tpledit.lint(d['template'], TPLS, for_publish=True)
+    return tpledit.public(d) | dict(lint_errors=err, warnings=warn)
+
+@app.get('/api/tpl-drafts/{did}/image')
+def drafts_image(did: str):
+    _draft_call(tpledit.load, did)
+    return FileResponse(tpledit.DRAFTS / did / 'ref.png')
+
+@app.put('/api/tpl-drafts/{did}')
+def drafts_update(did: str, request: Request, body: dict = Body(...)):
+    _admin(request)
+    d, err, warn = _draft_call(tpledit.update, did, body, TPLS)
+    return tpledit.public(d) | dict(lint_errors=err, warnings=warn)
+
+@app.post('/api/tpl-drafts/{did}/anchor')
+def drafts_anchor(did: str, request: Request, body: dict = Body(...)):
+    """body: {x0, x1, rows:[y...], unit_row: y, opts?: {min_rows, snap_tol, outer_alts, above_lines}}（參考影像像素）"""
+    _admin(request)
+    try: args = (float(body['x0']), float(body['x1']), list(body['rows']), float(body['unit_row']))
+    except (KeyError, TypeError, ValueError): raise HTTPException(400, '需要 x0、x1、rows、unit_row')
+    return tpledit.public(_draft_call(tpledit.set_anchor, did, *args, opts=body.get('opts')))
+
+@app.post('/api/tpl-drafts/{did}/samples')
+async def drafts_add_samples(did: str, request: Request, files: List[UploadFile] = File(...)):
+    _admin(request); _draft_call(tpledit.load, did)
+    return dict(results=_draft_call(tpledit.add_draft_samples, did, await _pages(files)))
+
+@app.get('/api/tpl-drafts/{did}/samples/{name}')
+def drafts_sample_file(did: str, name: str):
+    _draft_call(tpledit.load, did)
+    p = _draft_call(tpledit.safe_sample_path, tpledit.DRAFTS / did / 'samples', name)
+    if not p.exists(): raise HTTPException(404)
+    return FileResponse(p)
+
+@app.delete('/api/tpl-drafts/{did}/samples/{name}')
+def drafts_delete_sample(did: str, name: str, request: Request):
+    _admin(request); _draft_call(tpledit.load, did)
+    _draft_call(tpledit.delete_sample, _draft_call(tpledit.safe_sample_path, tpledit.DRAFTS / did / 'samples', name))
+    return dict(ok=True)
+
+@app.post('/api/tpl-drafts/{did}/test')
+def drafts_test(did: str, request: Request):
+    _admin(request)
+    return _draft_call(tpledit.run_test, did, TPLS)
+
+@app.post('/api/tpl-drafts/{did}/publish')
+def drafts_publish(did: str, request: Request, body: dict = Body(...)):
+    _admin(request)
+    if any(RUNNER.current.values()): raise HTTPException(409, '有批次執行中，請等它結束再發佈（避免同一批次前後用到不同模板集）')
+    res = _draft_call(tpledit.publish, did, (body.get('id') or '').strip(), TPLS)
+    _reload_templates()
+    return res
+
+@app.delete('/api/tpl-drafts/{did}')
+def drafts_delete(did: str, request: Request):
+    _admin(request); _draft_call(tpledit.delete, did); return dict(ok=True)
 
 # ── 清除 ───────────────────────────────────────────────────
 @app.post('/api/purge')

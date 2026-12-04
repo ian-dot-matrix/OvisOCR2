@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC  = ROOT / 'src'
-TEMPLATE_DIR = ROOT / 'template'
+TEMPLATE_DIR = Path(os.environ.get('OCR_TEMPLATE_DIR') or (ROOT / 'template')).resolve()
 MODEL_DIR = ROOT / 'models' / 'OvisOCR2'
 
 try:
