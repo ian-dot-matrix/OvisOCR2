@@ -57,6 +57,10 @@ No pytest/lint config exists in this repo — testing is two purpose-built scrip
   the metric that matters here, not raw accuracy. **`tests/gt.json` and the sample scans under
   `待識別資料/` are gitignored** (real names/ID numbers) and won't exist in a fresh checkout, so this
   can't run out of the box; you'd need to supply your own samples + ground truth in that format.
+- `tests/fake_docai.py <port>` — the same idea for the Document AI engine: returns a fixed grid of fake
+  characters (doesn't read the image). Start the app with `DOCAI_ACCESS_TOKEN=test
+  OCR_DOCAI_BASE_URL=http://127.0.0.1:8798/v1`; a `docai_processor` setting containing `err401` /
+  `err429` / `err500` / `err400` triggers that error.
 - `tests/fake_openrouter.py <port>` — a fake OpenRouter server for exercising the cloud engine's
   HTTP/JSON/usage/error paths without a real API key: `python tests/fake_openrouter.py 8799`, then
   point the app at it with `OPENROUTER_BASE_URL=http://127.0.0.1:8799/api/v1` (auth token is
@@ -133,7 +137,7 @@ cloud — the ROI exists only to locate where to mask. Under `privacy_level: "st
 (`pii: "name"`) get masked before the cloud request too, and the "hybrid" engine reads them locally
 instead (`app/engines/local_engine.py::reconcile_and_post`). The cloud engine only ever receives
 `imaging.payload_crop()` — the union of the fields it's allowed to read, cropped from the
-already-masked image, never the full page.
+already-masked image, never the full page. The `docai` engine gets exactly the same payload.
 
 ### App module map
 
@@ -144,8 +148,18 @@ already-masked image, never the full page.
   both engines go through this first.
 - `app/runner.py` — job queue: one worker thread per lane (`local` serialized, `cloud` can run
   `cloud_concurrency` requests in parallel via `ThreadPoolExecutor`).
-- `app/engines/local_engine.py` / `app/engines/cloud_engine.py` — the two recognition backends;
+- `app/engines/local_engine.py` / `app/engines/cloud_engine.py` — the local and Gemini backends;
   both ultimately funnel through `src/rules.py` as described above.
+- `app/engines/google_engine.py` — `DocAIEngine` (web engine id `docai`, cloud lane, available in the
+  `cloud`/`both` profiles) and `VisionEngine` (only used by `tests/google_ab.py`, not wired into the
+  app). Google OCR returns page text + per-character boxes, not fields: `map_symbols` assigns each
+  character to the template ROI containing its center, producing the same raw shape Gemini does, then
+  `cloud_engine.build_fields` takes over. These engines report `reads_checkbox=False`, so
+  `build_fields` decides checkboxes from ink density alone (same thresholds as `src/run.py`). Auth is
+  ADC only (`gcloud auth application-default login`), never an API key in settings; only synchronous
+  `:process` with base64-inlined images is allowed — no `gs://`, no batch/async (see
+  `shuilu-ocr-fde-guide.md` §一). In the Oct 2026 A/B it scored well below Gemini (78.8% vs 95.2%,
+  silent 4.1% vs 1.7%), so it's offered as a comparison/low-cost option, not a default.
 - `app/store.py` / `app/export.py` / `app/scoring.py` — job/record persistence under `data/`
   (gitignored), CSV/JSON export, the 4-metric evaluation (accuracy / silent-error rate /
   review-rate / speed+cost) referenced in the README.
