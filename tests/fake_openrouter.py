@@ -12,6 +12,16 @@ CANNED = {
  'amt_wan': '壹拾伍', 'amt_qian': '', 'amt_bai': '', 'amt_shi': '', 'amt_yuan': '', 'donor_name': '測試甲',
 }
 
+# 「AI 建議欄位」的固定回覆：框的位置是隨意的（不讀影像），只用來測通吸附、重疊、key、漏框個資的路徑
+TPL_FIELDS = [
+ {'label': '梁皇寶懺-功德金', 'type': 'money', 'pii': 'none', 'box_2d': [880, 120, 905, 300]},
+ {'label': '梁皇寶懺-功德主', 'type': 'person', 'pii': 'name', 'box_2d': [880, 310, 905, 520]},
+ {'label': '孝親燈 功德金', 'type': 'money', 'pii': 'none', 'box_2d': [910, 120, 935, 300]},
+ {'label': '大士燄口', 'type': 'checkbox', 'pii': 'none', 'box_2d': [912, 560, 928, 575]},
+ {'label': '聯絡電話', 'type': 'freetext', 'pii': 'never', 'box_2d': [940, 120, 960, 520]},
+ {'label': '壞框', 'type': 'freetext', 'pii': 'none', 'box_2d': [1, 2, 3]},
+]
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def _json(self, code, obj):
@@ -36,6 +46,11 @@ class H(BaseHTTPRequestHandler):
         if 'Bearer sk-test' not in auth: return self._json(401, {'error': {'message': 'User not found.', 'code': 401}})
         if 'fail' in (body.get('model') or ''):
             return self._json(404, {'error': {'message': 'No endpoints found matching your data policy (Zero data retention).', 'code': 404}})
+        if body['response_format']['json_schema'].get('name') == 'tpl_fields':     # 模板編輯器「AI 建議欄位」
+            time.sleep(0.4)
+            return self._json(200, {'id': 'gen-fake-tpl', 'model': body.get('model'), 'provider': 'FakeOpenRouter(測試樁)',
+                'choices': [{'message': {'role': 'assistant', 'content': json.dumps({'fields': TPL_FIELDS}, ensure_ascii=False)}}],
+                'usage': {'prompt_tokens': 2600, 'completion_tokens': 300, 'total_tokens': 2900, 'cost': 0.0031}})
         schema = body['response_format']['json_schema']['schema']; keys = [k for k in schema['properties'] if k not in ('confidence', 'notes')]
         seed = body.get('seed', 0); time.sleep(0.4)
         out = {k: CANNED.get(k, '') for k in keys}

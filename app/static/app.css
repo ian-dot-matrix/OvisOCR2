@@ -235,3 +235,7 @@ details.flags{margin-top:6px;font-size:12px}details.flags summary{cursor:pointer
 tr.muted td{color:var(--muted)}
 .te-fail{border:1px solid #f0b9b9;background:#fffafa;border-radius:8px;padding:8px 10px;margin-top:8px;font-size:13px}
 .te-thumb.sm{width:54px}.te-thumb.sm img{width:54px;height:74px}
+.te-box.k-prop{border-style:dashed;pointer-events:none;background:transparent}
+.te-box.k-prop.off{opacity:.3}.te-box.k-prop.hl .lab{opacity:1}
+.te-box.k-prop.hl{border-width:3px;box-shadow:0 0 0 3px rgba(9,105,218,.25)}
+.te-mask{position:absolute;pointer-events:none;border:1px dashed rgba(110,119,129,.9);background:repeating-linear-gradient(45deg,rgba(110,119,129,.10) 0 4px,transparent 4px 8px)}

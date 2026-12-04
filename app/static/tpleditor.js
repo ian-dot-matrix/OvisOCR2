@@ -6,6 +6,7 @@
 const TE = {
   d: null, rois: {}, ident: [], sel: null, mode: 'fields', zoom: 0, dirty: false, hist: [], fut: [],
   snap: true, lines: true, cat: {}, lint: { err: [], warn: [] }, test: null, anchor: null, filter: '', busy: false,
+  ai: null,       // 「AI 建議欄位」面板：{ stage: setup|running|result, engines, engine, ok, res, on: Set }
   naming: null,   // 「依標籤命名」面板：{ res, pick: {目前 key: 新 key}, on: Set, terms: {}, loading }
 };
 const TE_TYPES = { person: '人名', checkbox: '勾選框', money: '金額（阿拉伯數字）', cjk_num: '國字數字', digits: '數字', serial: '流水號', freetext: '自由文字', roc_id: '身分證字號' };
@@ -145,7 +146,7 @@ async function viewTplEditor(did) {
   let d;
   try { [d, TE.cat] = await Promise.all([api.get('/api/tpl-drafts/' + did), api.get('/api/tpl-catalog')]); }
   catch (e) { v.innerHTML = `<div class="notice red">${esc(e.message)} <a href="#/templates">回模板清單</a></div>`; return; }
-  Object.assign(TE, { sel: null, mode: 'fields', zoom: 0, dirty: false, hist: [], fut: [], test: null, filter: '', anchor: null, naming: null });
+  Object.assign(TE, { sel: null, mode: 'fields', zoom: 0, dirty: false, hist: [], fut: [], test: null, filter: '', anchor: null, naming: null, ai: null });
   teLoad(d);
   v.className = 'te-page';
   v.innerHTML = `
@@ -268,9 +269,26 @@ function teBoxHtml(kind, id, b, cls, label, sel) {
   const hs = sel ? ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map(d => `<i class="h h-${d}" data-h="${d}"></i>`).join('') : '';
   return `<div class="te-box ${cls} ${sel ? 'sel' : ''}" data-kind="${kind}" data-id="${esc(id)}" style="left:${p(b[0], W)};top:${p(b[1], H)};width:${p(b[2] - b[0], W)};height:${p(b[3] - b[1], H)}"><span class="lab">${esc(label)}</span>${hs}</div>`;
 }
+// 存檔後實際會遮蔽的範圍（與 app/imaging.py::mask_regions 相同的規則；新框的 never 欄位存檔時後端會補 mask_pad）
+function teMaskPx(r, k) {
+  const f = teFr(), tw = teTw(), W = TE.d.ref_size[0];
+  const box = (l, rr, t, b) => [f.x0 + (r.u1 - l) * tw, f.y0 + (r.v1 - t) * f.yunit, f.x0 + (r.u2 + rr) * tw, f.y0 + (r.v2 + b) * f.yunit];
+  let b;
+  const inherited = TE.d.base && (TE.cat[k]?.templates || []).includes(TE.d.base);
+  let pad = r.mask_pad, edge = r.mask_to_edge;
+  if (!pad && r.pii === 'never' && !inherited) { pad = r.type === 'roc_id' ? [0.01, 0.05, 0.003, 0.005] : [0.003, 0.003, 0.003, 0.003]; edge = r.type === 'roc_id'; }   // 存檔時 tpledit._default_mask_pad 會補上
+  if (pad) { b = box(...pad); if (edge) b[2] = W; }
+  else if (r.pii === 'never') { b = box(0.09, 0.05, 0.04, 0.09); b[2] = W; }
+  else b = box(0.006, 0.006, 0.02, 0.02);
+  return b;
+}
 function teRenderOverlay() {
   const ov = $('#te-ov'); let s = '';
   const showRois = TE.mode === 'fields' || TE.mode === 'test';
+  if (TE.mode === 'fields') for (const [k, r] of Object.entries(TE.rois)) if (r.pii) {
+    const [W, H] = TE.d.ref_size, b = teMaskPx(r, k), p = (x, t) => (x / t * 100).toFixed(4) + '%';
+    s += `<div class="te-mask" title="存檔後遮蔽範圍：${esc(r.label || k)}" style="left:${p(b[0], W)};top:${p(b[1], H)};width:${p(b[2] - b[0], W)};height:${p(b[3] - b[1], H)}"></div>`;
+  }
   for (const [k, r] of Object.entries(TE.rois)) {
     const sel = TE.sel?.kind === 'roi' && TE.sel.k === k;
     s += teBoxHtml('roi', k, teToPx(r), teBoxClass(r) + (showRois ? '' : ' dim'), r.label || k, sel && TE.mode === 'fields');
@@ -279,6 +297,8 @@ function teRenderOverlay() {
     const sel = TE.sel?.kind === 'ident' && TE.sel.i === i;
     s += teBoxHtml('ident', i, teToPx(r), 'k-ident' + (TE.mode === 'identity' || TE.mode === 'test' ? '' : ' dim'), '識別：' + (r.text || `#${i + 1}`), sel && TE.mode === 'identity');
   });
+  if (TE.mode === 'fields' && TE.ai?.res) for (const p of TE.ai.res.proposals)
+    s += teBoxHtml('prop', p.id, teToPx(p), 'k-prop ' + teBoxClass(p) + (TE.ai.on.has(p.id) ? '' : ' off') + (TE.ai.hl === p.id ? ' hl' : ''), (p.label || '?') + (p.key ? ` · ${p.key}` : ''), false);
   ov.innerHTML = s;
 }
 
@@ -413,8 +433,9 @@ function teRenderLeft() {
   const lh = $('#te-lh'), L = $('#te-left');
   if (TE.mode === 'fields') {
     const keys = Object.keys(TE.rois), f = TE.filter.toLowerCase();
-    lh.innerHTML = `<b>欄位</b><span class="pill muted">${keys.length}</span><span class="grow"></span><button class="btn sm ${TE.naming ? 'primary' : ''}" id="te-naming" title="依中文標籤，沿用既有模板的 key 或依詞彙組出新 key">依標籤命名</button><input type="text" id="te-filter" placeholder="搜尋" value="${esc(TE.filter)}" style="width:90px;padding:3px 8px">`;
-    $('#te-naming').onclick = () => { if (TE.naming) { TE.naming = null; teRenderLeft(); teRenderRight(); } else teNamingOpen(); };
+    lh.innerHTML = `<b>欄位</b><span class="pill muted">${keys.length}</span><span class="grow"></span><button class="btn sm ${TE.ai ? 'primary' : ''}" id="te-ai" title="人先框個資，AI 找其餘欄位">AI 建議</button><button class="btn sm ${TE.naming ? 'primary' : ''}" id="te-naming" title="依中文標籤，沿用既有模板的 key 或依詞彙組出新 key">依標籤命名</button><input type="text" id="te-filter" placeholder="搜尋" value="${esc(TE.filter)}" style="width:90px;padding:3px 8px">`;
+    $('#te-naming').onclick = () => { TE.ai = null; if (TE.naming) { TE.naming = null; teRenderAll(); } else teNamingOpen(); };
+    $('#te-ai').onclick = () => { TE.naming = null; if (TE.ai) { TE.ai = null; teRenderAll(); } else teAiOpen(); };
     L.innerHTML = `<div class="tiny" style="padding:8px 12px">在影像空白處<b>拖曳</b>新增框；拖框移動、拖控制點縮放（按住 ⌥ 暫停吸附）。⌘D 往右複製、Delete 刪除、方向鍵微調。</div>` +
       keys.filter(k => !f || k.toLowerCase().includes(f) || (TE.rois[k].label || '').toLowerCase().includes(f)).map(k => {
         const r = TE.rois[k], sel = TE.sel?.kind === 'roi' && TE.sel.k === k;
@@ -451,6 +472,7 @@ function teRenderLeft() {
 // ── 右欄 ──
 function teRenderRight() {
   const R = $('#te-right');
+  if (TE.mode === 'fields' && TE.ai) return teAiPanel(R);
   if (TE.mode === 'fields' && TE.naming) return teNamingPanel(R);
   if (TE.mode === 'fields' && TE.sel?.kind === 'roi') return teRoiProps(R);
   if (TE.mode === 'identity' && TE.sel?.kind === 'ident') return teIdentProps(R);
@@ -846,3 +868,104 @@ function teNamingPanel(R) {
   };
 }
 function teNamingClose() { TE.naming = null; teRenderLeft(); teRenderRight(); }
+
+// ── AI 建議欄位（後端 app/fieldsuggest.py）──
+// 人先框個資並存檔（參考影像隨即遮蔽），再把「遮蔽後的參考影像」交給模型找其餘欄位。
+// 模型只給標籤與粗略的框；框吸附格線、key 由 app/keynames.py 依標籤決定。建議不會自動寫入草稿。
+async function teAiOpen() {
+  TE.ai = { stage: 'setup', engines: null, engine: null, ok: false, res: null, on: new Set() };
+  teRenderAll();
+  try { TE.ai.engines = await api.get('/api/tpl-ai/engines'); } catch (e) { toast(e.message, 'err'); TE.ai.engines = {}; }
+  const E = TE.ai.engines;
+  TE.ai.engine = !E.cloud?.unavailable ? 'cloud' : !E.ollama?.unavailable ? 'ollama' : null;
+  if (TE.ai.stage === 'setup') teRenderRight();
+}
+function teAiClose() { TE.ai = null; teRenderAll(); }
+async function teAiRun() {
+  const A = TE.ai;
+  A.stage = 'running'; A.t0 = Date.now(); teRenderRight();
+  const tick = setInterval(() => { const el = $('#ta-elapsed'); if (el) el.textContent = Math.round((Date.now() - A.t0) / 1000) + ' 秒'; else clearInterval(tick); }, 1000);
+  try {
+    A.res = await api.post(`/api/tpl-drafts/${TE.d.id}/ai-suggest`, { engine: A.engine });
+    A.on = new Set(A.res.proposals.filter(p => !p.taken).map(p => p.id));
+    A.stage = 'result';
+  } catch (e) { toast('AI 建議失敗：' + e.message, 'err'); A.stage = 'setup'; }
+  finally { clearInterval(tick); }
+  if (TE.ai === A) teRenderAll();
+}
+function teAiPanel(R) {
+  const A = TE.ai, E = A.engines;
+  const head = `<div class="row center"><h2 class="grow" style="margin:0">AI 建議欄位</h2><button class="btn sm" id="ta-close">關閉</button></div>`;
+  if (A.stage === 'running') {
+    R.innerHTML = `<div style="padding:14px">${head}<div style="margin-top:14px"><span class="spin"></span> ${A.engine === 'ollama' ? '本機模型辨識中，可能需要數分鐘' : '雲端模型辨識中'}…（<span id="ta-elapsed">0 秒</span>）</div></div>`;
+    $('#ta-close').onclick = teAiClose; return;
+  }
+  if (A.stage === 'setup') {
+    const hasNever = Object.values(TE.rois).some(r => r.pii === 'never');
+    const chk = (ok, txt) => `<div style="margin:3px 0">${ok ? '<span style="color:var(--green)">✓</span>' : '<span style="color:var(--red)">✗</span>'} ${txt}</div>`;
+    const eng = (id, label) => { const x = E?.[id]; if (!x) return ''; return `<label class="opt small" style="display:block;margin:4px 0;${x.unavailable ? 'opacity:.55' : ''}"><input type="radio" name="ta-eng" value="${id}" ${A.engine === id ? 'checked' : ''} ${x.unavailable ? 'disabled' : ''}> ${label} <span class="mono">${esc(x.model)}</span>${x.unavailable ? `<div class="tiny" style="margin-left:20px">${esc(x.unavailable)}</div>` : ''}</label>`; };
+    const ready = hasNever && !TE.dirty && A.engine && A.ok;
+    R.innerHTML = `<div style="padding:14px">${head}
+      <div class="tiny" style="margin:6px 0 10px;line-height:1.6">人先框個資，AI 找其餘欄位：模型讀表上印的欄名並粗略框出填寫區，框會吸附格線，key 依標籤沿用既有欄位或依詞彙組成。建議要你逐一確認才會加入。</div>
+      <div class="small">${chk(hasNever, '已框「永不辨識」欄位（身分證字號等）')}${chk(!TE.dirty, '已存檔（存檔時依個資框遮蔽參考影像）')}
+        ${TE.dirty ? '<button class="btn sm" id="ta-save" style="margin:4px 0 0 18px">儲存</button>' : ''}</div>
+      <hr><label class="field-label">模型</label>${E ? eng('cloud', '雲端 OpenRouter') + eng('ollama', '本機 Ollama') : '<span class="spin"></span>'}
+      ${A.engine === 'cloud' ? `<div class="tiny">整頁影像會送到 OpenRouter${E.cloud.zdr ? '（限零資料保留端點）' : ''}。這是全系統唯一送出整頁的功能。</div>` : A.engine === 'ollama' ? '<div class="tiny">影像不離開這台電腦。<b>實驗性</b>：實測 gemma4:e4b 會讀錯字、框位幾乎全錯，建議只用來試其他本機模型（設定 ollama_model）。</div>' : ''}
+      <hr><label class="field-label">將送出的影像（目前存檔的參考影像）</label>
+      <img src="/api/tpl-drafts/${TE.d.id}/image?t=${TE.d.updated_at || ''}" id="ta-prev" style="width:100%;border:1px solid var(--line);border-radius:4px;cursor:zoom-in">
+      <label class="opt small" style="margin-top:8px;align-items:flex-start"><input type="checkbox" id="ta-ok" ${A.ok ? 'checked' : ''}> <span>我已看過上圖：這是空白表，或所有手寫個資都已被灰色遮蔽。</span></label>
+      <button class="btn primary" id="ta-go" style="margin-top:10px;width:100%" ${ready ? '' : 'disabled'}>送出</button></div>`;
+    $('#ta-close').onclick = teAiClose;
+    $('#ta-prev').onclick = () => lightbox($('#ta-prev').src, '將送出的影像');
+    if ($('#ta-save')) $('#ta-save').onclick = async () => { if (await teSave()) { A.ok = false; teRenderRight(); } };
+    $$('input[name=ta-eng]', R).forEach(i => i.onchange = () => { A.engine = i.value; teAiPanel(R); });
+    $('#ta-ok').onchange = e => { A.ok = e.target.checked; teAiPanel(R); };
+    $('#ta-go').onclick = teAiRun;
+    return;
+  }
+  // 結果
+  const P = A.res.proposals, missed = P.filter(p => p.missed_pii), rest = P.filter(p => !p.missed_pii);
+  const unknown = [...new Set(P.flatMap(p => p.unknown))];
+  const m = A.res, dr = m.dropped || {};
+  const row = p => `<tr data-id="${p.id}"><td style="width:20px"><input type="checkbox" class="ta-on" ${A.on.has(p.id) ? 'checked' : ''}></td>
+    <td><input type="text" class="ta-label" value="${esc(p.label)}" style="width:100%;padding:2px 6px">
+      <input type="text" class="mono ta-key" value="${esc(p.key || '')}" placeholder="（無建議，暫用 field_N）" style="width:100%;padding:2px 6px;margin-top:2px">
+      <div class="tiny" style="margin-top:2px">${esc(TE_TYPES[p.type] || p.type)}${p.pii ? ` · <b>pii=${p.pii}</b>` : ''}
+        ${p.key_source ? ` · <span class="pill ${p.taken ? 'bad' : TE_SRC[p.key_source][1]}">${p.taken ? '撞名' : TE_SRC[p.key_source][0]}</span>` : ''}</div></td></tr>`;
+  R.innerHTML = `<div style="padding:14px">${head}
+    <div class="tiny" style="margin:6px 0 8px">${esc(m.model || '')} · ${m.latency_s ?? '?'} 秒${m.cost_usd ? ` · US$${(+m.cost_usd).toFixed(4)}` : ''} · ${P.length} 個建議${dr.overlap ? `（另 ${dr.overlap} 個與已框欄位重疊，略過）` : ''}${dr.invalid ? `（${dr.invalid} 個框無效）` : ''}</div>
+    ${missed.length ? `<div class="notice red small" style="margin-bottom:8px"><b>可能漏框的個資（${missed.length}）</b><div>這些格子送出時沒有被遮蔽。建議接受（存檔後即遮蔽），並確認參考影像上沒有手寫內容。</div></div>
+      <table style="width:100%"><tbody>${missed.map(row).join('')}</tbody></table><hr>` : ''}
+    ${rest.length ? `<label class="opt small"><input type="checkbox" id="ta-all" ${rest.every(p => A.on.has(p.id)) ? 'checked' : ''}> 全選</label>
+      <table style="width:100%;margin-top:4px"><tbody>${rest.map(row).join('')}</tbody></table>` : (missed.length ? '' : '<div class="notice small">沒有新的建議。</div>')}
+    ${unknown.length ? `<div class="tiny" style="margin-top:8px">新詞 ${unknown.map(t => `<b>${esc(t)}</b>`).join('、')}：接受後用「依標籤命名」命名一次即可。</div>` : ''}
+    <div class="row" style="gap:6px;margin-top:10px"><button class="btn primary grow" id="ta-accept">接受勾選的 ${A.on.size} 個</button><button class="btn" id="ta-retry">重新設定</button></div></div>`;
+  $('#ta-close').onclick = teAiClose;
+  $('#ta-retry').onclick = () => { A.stage = 'setup'; A.res = null; A.ok = false; teRenderAll(); };
+  if ($('#ta-all')) $('#ta-all').onchange = e => { rest.forEach(p => e.target.checked ? A.on.add(p.id) : A.on.delete(p.id)); teAiPanel(R); teRenderOverlay(); };
+  $$('tr[data-id]', R).forEach(tr => {
+    const p = P.find(x => x.id === tr.dataset.id);
+    $('.ta-on', tr).onchange = e => { e.target.checked ? A.on.add(p.id) : A.on.delete(p.id); $('#ta-accept').textContent = `接受勾選的 ${A.on.size} 個`; teRenderOverlay(); };
+    $('.ta-label', tr).onchange = e => { p.label = e.target.value.trim(); };
+    $('.ta-key', tr).onchange = e => { p.key = e.target.value.trim(); };
+    tr.onmouseenter = () => { A.hl = p.id; teRenderOverlay(); };
+    tr.onclick = e => { if (e.target.tagName !== 'INPUT') teScrollTo(teToPx(p)); };
+  });
+  R.onmouseleave = () => { if (A.hl) { A.hl = null; teRenderOverlay(); } };
+  $('#ta-accept').onclick = teAiAccept;
+}
+function teAiAccept() {
+  const A = TE.ai, pick = A.res.proposals.filter(p => A.on.has(p.id));
+  if (!pick.length) return toast('沒有勾選', 'err');
+  tePush();
+  let n = Object.keys(TE.rois).length + 1, fallback = 0, pii = 0;
+  for (const p of pick) {
+    let k = p.key;
+    if (!k || !/^[a-z][a-z0-9_]{0,63}$/.test(k) || TE.rois[k]) { do { k = 'field_' + n++; } while (TE.rois[k]); fallback++; }
+    const r = { u1: p.u1, v1: p.v1, u2: p.u2, v2: p.v2, type: p.type, label: p.label };
+    if (p.pii) { r.pii = p.pii; pii++; }
+    TE.rois[k] = r;
+  }
+  TE.ai = null; teRenderAll();
+  toast(`已加入 ${pick.length} 個欄位（未儲存）` + (fallback ? `；${fallback} 個暫用 field_N，可用「依標籤命名」改名` : '') + (pii ? `；含 ${pii} 個個資框，存檔後遮蔽` : ''), 'ok');
+}

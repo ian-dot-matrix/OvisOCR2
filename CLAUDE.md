@@ -137,7 +137,19 @@ exact/similar match against every existing template's labels first (reuse that k
 `<item>_<attr>` from a term→fragment vocabulary *learned from existing (key, label) pairs* (燄口-功德金/yk_amt teaches
 燄口→yk, 功德金→amt). Terms nobody has named yet (a new 法會 item like 梁皇寶懺) are reported as unknown and named once
 by the user → `data/key_terms.json` (priority: user > learned > `SEED`). No automatic pinyin: a term gets one
-fragment, chosen by a person. The CLI (`src/run.py`) is single-template only
+fragment, chosen by a person.
+
+**AI field suggestions (`app/fieldsuggest.py`, `POST /api/tpl-drafts/{did}/ai-suggest`, editor's 「AI 建議」 panel).**
+The human draws the PII boxes first; the model gets the draft's re-masked `ref.png` and returns printed labels + rough
+boxes (`box_2d`, 0–1000). Boxes are snapped to detected grid lines server-side, proposals overlapping existing boxes are
+dropped, keys come from `keynames` (so swapping models never changes keys), and nothing is written to the draft until the
+user accepts. **This is the one place a whole page leaves the machine** — the exception to "cloud only gets
+`payload_crop()`". Gates: a `pii="never"` box must exist, the draft must be saved (re-masked), the UI requires the user to
+confirm the image they're shown, cloud is refused under `privacy_level: strict` and under `--engine local`, and OpenRouter
+routing uses the same ZDR/data-collection settings as recognition. Model-flagged PII cells come back as `missed_pii`.
+Engines: cloud (`cloud_model`) or local Ollama (`ollama_base_url`/`ollama_model`); in testing `gemma4:e4b` misread
+labels and placed 0/54 boxes correctly, so the local path is experimental. `tests/fake_openrouter.py` answers the
+`tpl_fields` schema with canned fields. The CLI (`src/run.py`) is single-template only
 (hardcoded `neitan_v1.json`); pass `tpl=` explicitly to `process()` to use a different one from a
 script.
 

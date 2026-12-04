@@ -132,14 +132,14 @@ class CloudEngine:
         for k in keys: lines.append(f'- {k}：{FIELD_GUIDE.get(k, tpl.rois[k]["label"])}')
         return '\n'.join(lines)
 
-    def _request(self, data_url, prompt, schema, seed):
+    def _request(self, data_url, prompt, schema, seed, max_tokens=4096, schema_name='neitan_form', timeout=None):
         body = {
             'model': self.s.get('cloud_model'),
             'messages': [{'role': 'user', 'content': [
                 {'type': 'text', 'text': prompt},
                 {'type': 'image_url', 'image_url': {'url': data_url}}]}],
-            'temperature': 0, 'seed': seed, 'max_tokens': 4096,
-            'response_format': {'type': 'json_schema', 'json_schema': {'name': 'neitan_form', 'strict': True, 'schema': schema}},
+            'temperature': 0, 'seed': seed, 'max_tokens': max_tokens,
+            'response_format': {'type': 'json_schema', 'json_schema': {'name': schema_name, 'strict': True, 'schema': schema}},
             'reasoning': {'effort': self.s.get('cloud_reasoning_effort'), 'exclude': True},
             'provider': {'data_collection': self.s.get('cloud_data_collection'),
                          'require_parameters': bool(self.s.get('cloud_require_parameters')),
@@ -153,10 +153,10 @@ class CloudEngine:
         for attempt in range(3):
             t0 = time.time()
             try:
-                with self._client() as c:
+                with self._client(timeout) as c:
                     r = c.post('/chat/completions', json=body)
             except httpx.TimeoutException as e:
-                last = CloudError(f'雲端請求逾時（{self.s.get("cloud_timeout_s")}s）', 'timeout', str(e)); time.sleep(2); continue
+                last = CloudError(f'雲端請求逾時（{timeout or self.s.get("cloud_timeout_s")}s）', 'timeout', str(e)); time.sleep(2); continue
             except httpx.HTTPError as e:
                 last = CloudError(f'連線失敗：{e}', 'network', str(e)); time.sleep(2); continue
             if r.status_code == 200:

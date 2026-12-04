@@ -263,6 +263,21 @@ def self_check(d, img=None):
     except (AlignError, KeyError, ValueError, TypeError) as e:
         return dict(ok=False, error=str(e))
 
+# 新框的「永不辨識」欄位一律寫明遮蔽邊界。imaging.mask_regions 對沒有 mask_pad 的 never 欄位用內壇表的
+# 預設（左 0.09 表寬、右到影像邊、上下 0.04／0.09 個 v 單位）：內壇表很扁（aspect 0.19）所以只是一條，
+# 高的表（aspect 0.7–0.8）上下會吃掉好幾列、右邊整片 —— 先修、清明表都是手動補 mask_pad 才正常。
+# 沿用自起始模板的欄位不動（內壇的身分證遮蔽行為不變）。
+MASK_PAD_TIGHT = [0.003, 0.003, 0.003, 0.003]
+MASK_PAD_ID = [0.01, 0.05, 0.003, 0.005]     # 身分證：左邊多蓋到印刷標籤，右到影像邊（mask_to_edge）
+
+def _default_mask_pad(d, templates):
+    base = next((t for t in templates if t.id == d.get('base')), None)
+    inherited = set(base.rois) if base else set()
+    for k, r in d['template'].get('rois', {}).items():
+        if r.get('pii') != 'never' or 'mask_pad' in r or k in inherited: continue
+        if r.get('type') == 'roc_id': r.update(mask_pad=list(MASK_PAD_ID), mask_to_edge=True)
+        else: r['mask_pad'] = list(MASK_PAD_TIGHT)
+
 def update(did, patch, templates=()):
     """存草稿。patch 可含 template 的 name/version/note/event/rois/identity/identity_min，
        以及 anchor 的選用參數（min_rows/snap_tol/outer_alts/above_lines）。
@@ -282,6 +297,7 @@ def update(did, patch, templates=()):
                 if v is None: tpl['anchor'].pop(k, None)
                 else: tpl['anchor'][k] = v
         if not tpl.get('identity'): tpl.pop('identity', None)
+        _default_mask_pad(d, templates)
         _rescrub_ref(d)
         _refresh_identity(d)
         err, warn = lint(tpl, templates)

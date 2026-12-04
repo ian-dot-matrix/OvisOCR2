@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 import subprocess, platform
 from .config import Settings, DATA, ROOT, PROFILES
-from . import formtpl, imaging, scoring, export, tpledit, keynames
+from . import formtpl, imaging, scoring, export, tpledit, keynames, fieldsuggest
 from .store import Store, now_iso
 from .runner import Runner, ENGINE_INFO
 from .engines.local_engine import LocalEngine
@@ -577,6 +577,30 @@ def drafts_delete_sample(did: str, name: str, request: Request):
     _admin(request); _draft_call(tpledit.load, did)
     _draft_call(tpledit.delete_sample, _draft_call(tpledit.safe_sample_path, tpledit.DRAFTS / did / 'samples', name))
     return dict(ok=True)
+
+@app.get('/api/tpl-ai/engines')
+def tpl_ai_engines():
+    """「AI 建議欄位」可用的模型：雲端（OpenRouter）與本機 Ollama。"""
+    import httpx
+    base, model = S.get('ollama_base_url'), S.get('ollama_model')
+    try:
+        tags = [m.get('name') for m in httpx.get(base.rstrip('/') + '/api/tags', timeout=2).json().get('models', [])]
+        ol = None if model in tags or f'{model}:latest' in tags else f'Ollama 沒有模型 {model}（ollama pull {model}）'
+    except Exception:
+        ol = f'連不到本機 Ollama（{base}）'
+    strict = S.get('privacy_level') == 'strict'
+    cw = '此設定檔（--engine local）不使用雲端' if S.profile == 'local' else CLOUD.why_unavailable()
+    if not cw and strict: cw = '隱私等級為「強化」：整頁影像不外送'
+    return dict(cloud=dict(model=S.get('cloud_model'), unavailable=cw, zdr=bool(S.get('cloud_zdr'))),
+                ollama=dict(model=model, unavailable=ol))
+
+@app.post('/api/tpl-drafts/{did}/ai-suggest')
+def drafts_ai_suggest(did: str, request: Request, body: dict = Body(...)):
+    """AI 建議其餘欄位（只送遮蔽後的參考影像）。body: {engine: cloud|ollama}。不改草稿，只回傳建議。"""
+    _admin(request)
+    try: return _draft_call(fieldsuggest.suggest, did, TPLS, S, None if S.profile == 'local' else CLOUD, body.get('engine') or 'cloud')
+    except fieldsuggest.SuggestError as e: raise HTTPException(400, str(e))
+    except CloudError as e: raise HTTPException(502, str(e))
 
 @app.post('/api/tpl-drafts/{did}/test')
 def drafts_test(did: str, request: Request):

@@ -81,12 +81,14 @@ def save_terms(new):
         return cur
 
 def _pairs(templates, extra_rois=None):
-    """(key, label, type) —— 所有已登錄模板（含已停用）＋ 目前草稿。"""
-    out = []
+    """(key, label, type) —— 所有已登錄模板（含已停用）＋ 草稿裡「使用者新取的」key。
+       草稿裡沿用自起始模板的 key 不算：框可能已改標成別的項目（燄口的框改標梁皇），
+       拿它學會教出 梁皇→yk。"""
+    out, known = [], set()
     for t in templates:
-        for k, r in t.rois.items(): out.append((k, r.get('label') or '', r.get('type')))
+        for k, r in t.rois.items(): out.append((k, r.get('label') or '', r.get('type'))); known.add(k)
     for k, r in (extra_rois or {}).items():
-        if not re.match(r'^field_\d+$', k): out.append((k, r.get('label') or '', r.get('type')))
+        if k not in known and not re.match(r'^field_\d+$', k): out.append((k, r.get('label') or '', r.get('type')))
     return out
 
 def learn(pairs):
@@ -163,13 +165,13 @@ def compose(label, typ, vocab):
     key = '_'.join(frags)
     return (key if KEY_RE.match(key) else None), []
 
-def suggest(rois, templates, terms=None, min_score=0.55):
+def suggest(rois, templates, terms=None, min_score=0.55, learn_from_rois=True):
     """rois: {目前 key: {label, type}}（通常是整份草稿）。terms: 這次臨時補的 {中文詞: 片段}（不存檔）。
        回傳 {目前 key: dict(label, matches=[既有欄位候選], proposed, source, unknown, confident, taken)}。
        proposed 是建議的 key；confident=True 表示可以直接套用（標籤與既有欄位完全相同且型別相符，
        或完全由詞彙組成）。"""
     idx = _index(templates)
-    vocab = vocabulary(templates, rois)
+    vocab = vocabulary(templates, rois if learn_from_rois else None)
     for k, f in (terms or {}).items():
         if f and FRAG_RE.match(f) and norm(k): vocab[norm(k)] = (f, 'user')
     out = {}
