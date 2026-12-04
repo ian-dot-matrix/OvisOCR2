@@ -129,7 +129,15 @@ the draft must accept its own samples, reject every other active template's samp
 template may accept the draft's samples. Sample corpora live in `data/tpl_samples/<id>/`, stored only
 after masking every `pii` field (`scrub()` keeps printed rule lines so the samples still align). Edit
 endpoints need `X-Admin-Token` if `OCR_ADMIN_TOKEN` is set, otherwise loopback clients only.
-`OCR_TEMPLATE_DIR` overrides `template/` (use it with `OCR_DATA_DIR` to test publishing in a sandbox). The CLI (`src/run.py`) is single-template only
+`OCR_TEMPLATE_DIR` overrides `template/` (use it with `OCR_DATA_DIR` to test publishing in a sandbox).
+
+**Key naming (`app/keynames.py`, `/api/tpl-keys/*`, editor's 「依標籤命名」 panel).** Keys must stay identical
+across templates (export columns align on them), so the editor suggests keys from the field's printed Chinese label:
+exact/similar match against every existing template's labels first (reuse that key), otherwise compose
+`<item>_<attr>` from a term→fragment vocabulary *learned from existing (key, label) pairs* (燄口-功德金/yk_amt teaches
+燄口→yk, 功德金→amt). Terms nobody has named yet (a new 法會 item like 梁皇寶懺) are reported as unknown and named once
+by the user → `data/key_terms.json` (priority: user > learned > `SEED`). No automatic pinyin: a term gets one
+fragment, chosen by a person. The CLI (`src/run.py`) is single-template only
 (hardcoded `neitan_v1.json`); pass `tpl=` explicitly to `process()` to use a different one from a
 script.
 

@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 import subprocess, platform
 from .config import Settings, DATA, ROOT, PROFILES
-from . import formtpl, imaging, scoring, export, tpledit
+from . import formtpl, imaging, scoring, export, tpledit, keynames
 from .store import Store, now_iso
 from .runner import Runner, ENGINE_INFO
 from .engines.local_engine import LocalEngine
@@ -456,6 +456,25 @@ def _reload_templates():
 @app.get('/api/tpl-catalog')
 def tpl_catalog():
     return tpledit.catalog(TPLS)
+
+@app.post('/api/tpl-keys/suggest')
+def tpl_keys_suggest(body: dict = Body(...)):
+    """依標籤建議 key。body: {rois: {目前 key: {label, type}}, terms?: {中文詞: 片段}（臨時，不存檔）}。"""
+    rois = body.get('rois') or {}
+    if not isinstance(rois, dict): raise HTTPException(400, 'rois 必須是物件')
+    return dict(results=keynames.suggest(rois, TPLS, body.get('terms') or {}))
+
+@app.get('/api/tpl-keys/terms')
+def tpl_keys_terms():
+    return [dict(term=k, frag=f, source=s) for k, (f, s) in sorted(keynames.vocabulary(TPLS).items())]
+
+@app.put('/api/tpl-keys/terms')
+def tpl_keys_terms_put(request: Request, body: dict = Body(...)):
+    """存使用者命名的詞：{中文詞: 片段}，片段空字串＝刪除。"""
+    _admin(request)
+    try: keynames.save_terms({str(k): str(v or '').strip() for k, v in (body.get('terms') or {}).items()})
+    except ValueError as e: raise HTTPException(400, str(e))
+    return tpl_keys_terms()
 
 @app.get('/api/events')
 def events():

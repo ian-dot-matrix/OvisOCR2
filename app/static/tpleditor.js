@@ -6,6 +6,7 @@
 const TE = {
   d: null, rois: {}, ident: [], sel: null, mode: 'fields', zoom: 0, dirty: false, hist: [], fut: [],
   snap: true, lines: true, cat: {}, lint: { err: [], warn: [] }, test: null, anchor: null, filter: '', busy: false,
+  naming: null,   // 「依標籤命名」面板：{ res, pick: {目前 key: 新 key}, on: Set, terms: {}, loading }
 };
 const TE_TYPES = { person: '人名', checkbox: '勾選框', money: '金額（阿拉伯數字）', cjk_num: '國字數字', digits: '數字', serial: '流水號', freetext: '自由文字', roc_id: '身分證字號' };
 const TE_CHECK = { own: '自己的樣本未對上', steal: '誤收其他模板的樣本', stolen: '被其他模板誤收' };
@@ -144,7 +145,7 @@ async function viewTplEditor(did) {
   let d;
   try { [d, TE.cat] = await Promise.all([api.get('/api/tpl-drafts/' + did), api.get('/api/tpl-catalog')]); }
   catch (e) { v.innerHTML = `<div class="notice red">${esc(e.message)} <a href="#/templates">回模板清單</a></div>`; return; }
-  Object.assign(TE, { sel: null, mode: 'fields', zoom: 0, dirty: false, hist: [], fut: [], test: null, filter: '', anchor: null });
+  Object.assign(TE, { sel: null, mode: 'fields', zoom: 0, dirty: false, hist: [], fut: [], test: null, filter: '', anchor: null, naming: null });
   teLoad(d);
   v.className = 'te-page';
   v.innerHTML = `
@@ -412,7 +413,8 @@ function teRenderLeft() {
   const lh = $('#te-lh'), L = $('#te-left');
   if (TE.mode === 'fields') {
     const keys = Object.keys(TE.rois), f = TE.filter.toLowerCase();
-    lh.innerHTML = `<b>欄位</b><span class="pill muted">${keys.length}</span><span class="grow"></span><input type="text" id="te-filter" placeholder="搜尋" value="${esc(TE.filter)}" style="width:110px;padding:3px 8px">`;
+    lh.innerHTML = `<b>欄位</b><span class="pill muted">${keys.length}</span><span class="grow"></span><button class="btn sm ${TE.naming ? 'primary' : ''}" id="te-naming" title="依中文標籤，沿用既有模板的 key 或依詞彙組出新 key">依標籤命名</button><input type="text" id="te-filter" placeholder="搜尋" value="${esc(TE.filter)}" style="width:90px;padding:3px 8px">`;
+    $('#te-naming').onclick = () => { if (TE.naming) { TE.naming = null; teRenderLeft(); teRenderRight(); } else teNamingOpen(); };
     L.innerHTML = `<div class="tiny" style="padding:8px 12px">在影像空白處<b>拖曳</b>新增框；拖框移動、拖控制點縮放（按住 ⌥ 暫停吸附）。⌘D 往右複製、Delete 刪除、方向鍵微調。</div>` +
       keys.filter(k => !f || k.toLowerCase().includes(f) || (TE.rois[k].label || '').toLowerCase().includes(f)).map(k => {
         const r = TE.rois[k], sel = TE.sel?.kind === 'roi' && TE.sel.k === k;
@@ -449,6 +451,7 @@ function teRenderLeft() {
 // ── 右欄 ──
 function teRenderRight() {
   const R = $('#te-right');
+  if (TE.mode === 'fields' && TE.naming) return teNamingPanel(R);
   if (TE.mode === 'fields' && TE.sel?.kind === 'roi') return teRoiProps(R);
   if (TE.mode === 'identity' && TE.sel?.kind === 'ident') return teIdentProps(R);
   if (TE.mode === 'anchor') return teAnchorProps(R);
@@ -493,7 +496,8 @@ function teRoiProps(R) {
     <input type="text" id="tp-key" class="mono" list="tp-cat" value="${esc(k)}">
     <datalist id="tp-cat">${Object.entries(TE.cat).map(([ck, c]) => `<option value="${esc(ck)}">${esc(c.label || '')} · ${esc(c.type)}</option>`).join('')}</datalist>
     <div class="tiny" id="tp-keyhint">${cat ? `既有欄位：${esc(cat.label || '')}（${esc(cat.types.join('／'))}），用於 ${cat.templates.length} 個模板` : '新的 key：確定別的模板沒有同義欄位再用'}</div>
-    <label class="field-label" style="margin-top:8px">標籤</label><input type="text" id="tp-label" value="${esc(r.label || '')}">
+    <label class="field-label" style="margin-top:8px">標籤（照表上印的字，例：燄口-功德金）</label><input type="text" id="tp-label" value="${esc(r.label || '')}">
+    <div id="tp-sugg" class="tiny" style="margin-top:4px"></div>
     <div class="row" style="gap:8px;margin-top:8px">
       <div class="grow"><label class="field-label">型別</label><select id="tp-type">${Object.entries(TE_TYPES).map(([t, l]) => `<option value="${t}" ${r.type === t ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="grow"><label class="field-label">個資</label><select id="tp-pii"><option value="">否</option><option value="name" ${r.pii === 'name' ? 'selected' : ''}>個資（強化模式不外送）</option><option value="never" ${r.pii === 'never' ? 'selected' : ''}>永不辨識（只用來遮蔽）</option></select></div></div>
@@ -511,15 +515,10 @@ function teRoiProps(R) {
   $('#tp-key').onchange = e => {
     const nk = e.target.value.trim();
     if (nk === k) return;
-    if (!/^[a-z][a-z0-9_]{0,63}$/.test(nk)) { toast('key 只能用小寫英數與底線、英文字母開頭', 'err'); e.target.value = k; return; }
-    if (TE.rois[nk]) { toast(`key「${nk}」已存在`, 'err'); e.target.value = k; return; }
-    tePush();
-    TE.rois = Object.fromEntries(Object.entries(TE.rois).map(([kk, vv]) => [kk === k ? nk : kk, vv]));
-    const c = TE.cat[nk], rr = TE.rois[nk];
-    if (c) { if (!rr.label) rr.label = c.label || ''; if (rr.type === 'freetext' && c.type) rr.type = c.type; if (!rr.pii && c.pii) rr.pii = c.pii; }
-    TE.sel = { kind: 'roi', k: nk }; teRenderAll();
+    if (!teRenameKeys({ [k]: nk })) e.target.value = k;
   };
-  ch('tp-label', el => r.label = el.value.trim());
+  ch('tp-label', el => { r.label = el.value.trim(); teRoiSuggest(k); });
+  teRoiSuggest(k);
   ch('tp-type', el => { r.type = el.value; if (el.value === 'roc_id') r.pii = 'never'; teRoiProps(R); });
   ch('tp-pii', el => { if (el.value) r.pii = el.value; else delete r.pii; teRoiProps(R); });
   const rng = () => { const a = $('#tp-rmin').value, b = $('#tp-rmax').value; if (a === '' && b === '') delete r.range; else r.range = [+a || 0, +b || 0]; };
@@ -727,3 +726,123 @@ function teTestPanel(R) {
     } catch (e) { toast(e.message, 'err'); }
   };
 }
+
+// ── 依標籤命名 key（後端 app/keynames.py）──
+// 一次改多個 key（可互換）。沿用既有 key 時補上既有欄位的型別與個資設定。失敗回傳 false。
+function teRenameKeys(map) {
+  map = Object.fromEntries(Object.entries(map).filter(([a, b]) => b && a !== b && TE.rois[a]));
+  if (!Object.keys(map).length) return true;
+  const bad = Object.values(map).filter(nk => !/^[a-z][a-z0-9_]{0,63}$/.test(nk));
+  if (bad.length) { toast(`key 只能用小寫英數與底線、英文字母開頭：${bad.join('、')}`, 'err'); return false; }
+  const next = Object.keys(TE.rois).map(k => map[k] || k), dup = next.filter((k, i) => next.indexOf(k) !== i);
+  if (dup.length) { toast(`key 重複：${[...new Set(dup)].join('、')}`, 'err'); return false; }
+  tePush();
+  TE.rois = Object.fromEntries(Object.entries(TE.rois).map(([k, v]) => [map[k] || k, v]));
+  for (const nk of Object.values(map)) {
+    const c = TE.cat[nk], rr = TE.rois[nk];
+    if (!c) continue;
+    if (!rr.label) rr.label = c.label || '';
+    if (rr.type === 'freetext' && c.type) rr.type = c.type;
+    if (!rr.pii && c.pii) rr.pii = c.pii;     // 既有欄位是個資 → 這裡也是，寧可多遮
+  }
+  if (TE.sel?.kind === 'roi' && map[TE.sel.k]) TE.sel = { kind: 'roi', k: map[TE.sel.k] };
+  teRenderAll();
+  return true;
+}
+
+const TE_SRC = { existing: ['既有欄位', 'ok'], composed: ['依詞彙組成', 'info'], similar: ['相近欄位', 'warn'] };
+let teSuggSeq = 0;
+async function teRoiSuggest(k) {
+  const box = $('#tp-sugg'), r = TE.rois[k]; if (!box || !r) return;
+  if (!r.label) { box.innerHTML = '填入標籤後會建議 key。'; return; }
+  const seq = ++teSuggSeq;
+  let res;
+  try { res = (await api.post('/api/tpl-keys/suggest', { rois: { [k]: { label: r.label, type: r.type } } })).results[k]; }
+  catch (e) { if (seq === teSuggSeq) box.textContent = '無法取得建議：' + e.message; return; }
+  if (seq !== teSuggSeq || !$('#tp-sugg') || TE.sel?.k !== k) return;
+  const chip = (nk, title) => nk === k ? '' : `<button class="chip mono" data-k="${esc(nk)}" title="${esc(title)}" ${TE.rois[nk] ? 'disabled' : ''}>${esc(nk)}</button>`;
+  let h = '';
+  if (res.proposed && res.proposed === k) h += '<span class="pill ok">key 與標籤相符</span> ';
+  else if (res.proposed) h += `建議：${chip(res.proposed, '套用')} <span class="pill ${TE_SRC[res.source][1]}">${TE_SRC[res.source][0]}</span> `;
+  const others = res.matches.filter(m => m.key !== res.proposed && m.key !== k);
+  if (others.length) h += `<div style="margin-top:4px">相近：${others.map(m => chip(m.key, `${m.label}（${m.types.join('／')}）相似度 ${m.score}`)).join(' ')}</div>`;
+  if (res.unknown.length) h += `<div style="margin-top:4px">詞彙表沒有：${res.unknown.map(t => `<b>${esc(t)}</b>`).join('、')} —— 用「依標籤命名」替它取一次片段，之後每張表都沿用。</div>`;
+  if (!h) h = '沒有相近的既有欄位：這是新欄位。';
+  box.innerHTML = h;
+  $$('[data-k]', box).forEach(b => b.onclick = () => teRenameKeys({ [k]: b.dataset.k }));
+}
+
+async function teNamingOpen() {
+  TE.naming = { res: null, pick: {}, on: new Set(), terms: {}, loading: true };
+  teRenderLeft(); teRenderRight();
+  await teNamingRun();
+}
+async function teNamingRun() {
+  const N = TE.naming; if (!N) return;
+  N.loading = true; teRenderRight();
+  const rois = Object.fromEntries(Object.entries(TE.rois).map(([k, r]) => [k, { label: r.label || '', type: r.type }]));
+  try { N.res = (await api.post('/api/tpl-keys/suggest', { rois, terms: N.terms })).results; }
+  catch (e) { toast(e.message, 'err'); N.res = {}; }
+  N.pick = {}; N.on = new Set();
+  for (const [k, x] of Object.entries(N.res)) {
+    if (!x.proposed || x.proposed === k) continue;
+    N.pick[k] = x.proposed;
+    if (x.confident) N.on.add(k);
+  }
+  N.loading = false;
+  if (TE.naming === N && TE.mode === 'fields') teRenderRight();
+}
+function teNamingPanel(R) {
+  const N = TE.naming;
+  const head = `<div class="row center"><h2 class="grow" style="margin:0">依標籤命名 key</h2><button class="btn sm" id="tn-close">關閉</button></div>
+    <div class="tiny" style="margin:6px 0 10px;line-height:1.6">標籤與既有模板相同 → 沿用既有 key（匯出欄位才會對齊）；否則依詞彙組出新 key（例：燄口→yk、功德金→amt）。
+    先在每個框填上表上印的標籤，再來這裡一次改名。</div>`;
+  if (N.loading || !N.res) { R.innerHTML = `<div style="padding:14px">${head}<span class="spin"></span></div>`; $('#tn-close').onclick = teNamingClose; return; }
+  const rows = Object.entries(N.res).filter(([k]) => TE.rois[k]);
+  const change = rows.filter(([k]) => N.pick[k]);
+  const ok = rows.filter(([k, x]) => x.proposed === k).length;
+  const nolabel = rows.filter(([, x]) => !x.label).map(([k]) => k);
+  const stuck = rows.filter(([k, x]) => x.label && !x.proposed);
+  const unknown = [...new Set(rows.flatMap(([, x]) => x.unknown))];
+  const srcPill = x => { const [l, c] = TE_SRC[x.source] || ['', 'muted']; return `<span class="pill ${x.taken ? 'bad' : c}" title="${x.taken ? '同一個 key 被建議給多個框' : ''}">${x.taken ? '撞名' : l}</span>`; };
+  R.innerHTML = `<div style="padding:14px">${head}
+    <div class="small" style="margin-bottom:8px">${ok} 個已相符 · ${change.length} 個建議改名${stuck.length ? ` · ${stuck.length} 個無建議` : ''}${nolabel.length ? ` · ${nolabel.length} 個沒有標籤` : ''}</div>
+    ${unknown.length ? `<div class="notice warn small" style="margin-bottom:10px"><b>新詞：替每個詞取一個 key 片段</b>（小寫英數，例：梁皇寶懺 → lhbc）。存下後每張表都沿用；已用過的片段請勿重複（蓮花燈已是 lh）。
+      ${unknown.map(t => `<div class="row center" style="gap:6px;margin-top:6px"><span class="grow">${esc(t)}</span><input type="text" class="mono tn-term" data-t="${esc(t)}" value="${esc(N.terms[t] || '')}" style="width:110px;padding:3px 6px"></div>`).join('')}
+      <div class="row" style="gap:6px;margin-top:8px"><button class="btn sm" id="tn-try">試算</button><button class="btn sm primary" id="tn-save-terms">存入詞彙並重算</button></div></div>` : ''}
+    ${change.length ? `<label class="opt small"><input type="checkbox" id="tn-all" ${change.every(([k]) => N.on.has(k)) ? 'checked' : ''}> 全選</label>
+    <table class="tbl small" style="width:100%;margin-top:4px"><tbody>${change.map(([k, x]) => `<tr data-k="${esc(k)}">
+      <td style="width:20px"><input type="checkbox" class="tn-on" ${N.on.has(k) ? 'checked' : ''}></td>
+      <td><div class="tn-lab" style="cursor:pointer">${esc(x.label)}</div><div class="tiny mono">${esc(k)} →</div>
+        <input type="text" class="mono tn-key" value="${esc(N.pick[k])}" style="width:100%;padding:2px 6px;margin-top:2px">
+        <div style="margin-top:3px">${srcPill(x)} ${x.matches.filter(m => m.key !== N.pick[k]).slice(0, 2).map(m => `<button class="chip mono tn-alt" data-v="${esc(m.key)}" title="${esc(m.label)} · ${m.score}">${esc(m.key)}</button>`).join(' ')}
+        ${x.matches[0] && x.matches[0].key === N.pick[k] && !x.matches[0].type_ok ? `<div class="tiny" style="color:var(--red)">型別不同：既有為 ${esc(x.matches[0].types.join('／'))}</div>` : ''}</div></td></tr>`).join('')}</tbody></table>
+    <button class="btn primary" id="tn-apply" style="margin-top:10px;width:100%">套用勾選的 ${N.on.size} 個</button>` : '<div class="notice small">沒有需要改名的欄位。</div>'}
+    ${stuck.length ? `<div class="tiny" style="margin-top:10px"><b>無建議</b>（補新詞或手動命名）：${stuck.map(([k, x]) => `<a href="#" class="tn-go" data-k="${esc(k)}">${esc(x.label)}</a>`).join('、')}</div>` : ''}
+    ${nolabel.length ? `<div class="tiny" style="margin-top:6px"><b>沒有標籤</b>：${nolabel.map(k => `<a href="#" class="tn-go mono" data-k="${esc(k)}">${esc(k)}</a>`).join('、')}</div>` : ''}
+  </div>`;
+  $('#tn-close').onclick = teNamingClose;
+  const readTerms = () => $$('.tn-term', R).forEach(i => { const v = i.value.trim(); if (v) N.terms[i.dataset.t] = v; else delete N.terms[i.dataset.t]; });
+  if ($('#tn-try')) $('#tn-try').onclick = () => { readTerms(); teNamingRun(); };
+  if ($('#tn-save-terms')) $('#tn-save-terms').onclick = async () => {
+    readTerms();
+    if (!Object.keys(N.terms).length) return toast('請先填片段', 'err');
+    try { await api.put('/api/tpl-keys/terms', { terms: N.terms }); toast('已存入詞彙', 'ok'); N.terms = {}; teNamingRun(); }
+    catch (e) { toast(e.message, 'err'); }
+  };
+  if ($('#tn-all')) $('#tn-all').onchange = e => { change.forEach(([k]) => e.target.checked ? N.on.add(k) : N.on.delete(k)); teNamingPanel(R); };
+  $$('tr[data-k]', R).forEach(tr => {
+    const k = tr.dataset.k;
+    $('.tn-on', tr).onchange = e => { e.target.checked ? N.on.add(k) : N.on.delete(k); $('#tn-apply').textContent = `套用勾選的 ${N.on.size} 個`; };
+    $('.tn-key', tr).onchange = e => { N.pick[k] = e.target.value.trim(); N.on.add(k); teNamingPanel(R); };
+    $$('.tn-alt', tr).forEach(b => b.onclick = () => { N.pick[k] = b.dataset.v; N.on.add(k); teNamingPanel(R); });
+    $('.tn-lab', tr).onclick = () => { TE.sel = { kind: 'roi', k }; teRenderOverlay(); teRenderLeft(); teScrollTo(teToPx(TE.rois[k])); };
+  });
+  $$('.tn-go', R).forEach(a => a.onclick = e => { e.preventDefault(); TE.naming = null; teSelect({ kind: 'roi', k: a.dataset.k }); teScrollTo(teToPx(TE.rois[a.dataset.k])); });
+  if ($('#tn-apply')) $('#tn-apply').onclick = () => {
+    const map = Object.fromEntries([...N.on].filter(k => N.pick[k]).map(k => [k, N.pick[k]]));
+    if (!Object.keys(map).length) return toast('沒有勾選', 'err');
+    if (teRenameKeys(map)) { toast(`已改名 ${Object.keys(map).length} 個欄位（未儲存）`, 'ok'); teNamingRun(); }
+  };
+}
+function teNamingClose() { TE.naming = null; teRenderLeft(); teRenderRight(); }
