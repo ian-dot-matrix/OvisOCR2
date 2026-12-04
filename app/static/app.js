@@ -51,7 +51,7 @@ $('#lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox' |
 // ───────────────────────── 狀態 ─────────────────────────
 const state = {
   status: null, templates: null, jobs: [], route: { view: 'recognize', args: [] },
-  rec: { engine: null, template: '', privacy: 'standard', passes: 2, blind: false, files: [], name: '', uploading: false, folder: null, folderRecursive: true },
+  rec: { engine: null, event: '', template: '', privacy: 'standard', passes: 2, blind: false, files: [], name: '', uploading: false, folder: null, folderRecursive: true },
   rv: { jid: null, rid: null, rec: null, draft: {}, ill: new Set(), filter: 'all', focus: null, reviewer: localStorage.getItem('reviewer') || '', boxes: localStorage.getItem('rv-boxes') !== '0' },
   ex: { jobs: new Set(), scope: 'all', format: 'csv', preview: null },
   ev: { gt: 'review', jobs: new Set(), result: null, gts: [] },
@@ -135,8 +135,9 @@ async function viewRecognize() {
     <div id="eopts" style="margin-top:14px"></div>
   </div>
   <div class="card">
-    <h2>2. 選擇表單模板</h2>
-    <div class="row center wrap" style="gap:10px"><select id="tplsel" style="max-width:460px"></select><span class="tiny" id="tplhint"></span></div>
+    <h2>2. 這批是哪一場法會？</h2>
+    <div class="row center wrap" style="gap:10px"><select id="evsel" style="max-width:360px"></select><select id="tplsel" style="max-width:320px"></select></div>
+    <div class="tiny" id="tplhint" style="margin-top:6px"></div>
   </div>
   <div class="card">
     <h2>3. 加入表單影像</h2>
@@ -193,30 +194,44 @@ async function viewRecognize() {
   $('#start').onclick = startJob;
   await loadJobs(); state.poll = setInterval(loadJobs, 1500);
 }
-// 模板選擇器的值：'' = 自動；'form:<名稱>' = 該表種所有版本；其他 = 單一模板 id（server._resolve_templates）
+// 批次的模板選擇（server._resolve_templates）：一個批次只處理一場法會。
+//   state.rec.event    = 法會鍵（必選）
+//   state.rec.template = '' 該法會所有現行版本間自動判斷；或單一模板 id
+function templateSel() { return state.rec.template || (state.rec.event ? 'event:' + state.rec.event : ''); }
 function templateLabel(sel) {
   if (!sel) return '自動判斷';
+  if (sel.startsWith('event:')) return sel.slice(6).split('|').filter(Boolean).join(' ');
   if (sel.startsWith('form:')) return sel.slice(5) + '（所有版本）';
-  const t = state.templates.find(x => x.id === sel); return t ? `${t.name} · ${t.version}` : sel;
+  const t = state.templates.find(x => x.id === sel); return t ? `${t.event_label || t.name} · ${t.version}` : sel;
+}
+function liveEvents() {
+  const ev = {};
+  for (const t of state.templates) {
+    if (t.status === 'retired' || !t.event_key) continue;      // 已被取代的只留給舊紀錄的覆核頁
+    (ev[t.event_key] = ev[t.event_key] || { key: t.event_key, label: t.event_label, year: t.event.year, ts: [] }).ts.push(t);
+  }
+  return Object.values(ev).sort((a, b) => b.year - a.year || a.label.localeCompare(b.label, 'zh-Hant'));
 }
 function renderTemplateSelect() {
-  const el = $('#tplsel'); if (!el) return;
-  const groups = {};
-  const live = state.templates.filter(t => t.status !== 'retired');   // 已被新版取代的模板只留給舊紀錄的覆核頁
-  for (const t of live) (groups[t.name] = groups[t.name] || []).push(t);
-  if (state.rec.template && !live.some(t => state.rec.template === t.id || state.rec.template === 'form:' + t.name)) state.rec.template = '';
-  const opt = (v, label) => `<option value="${esc(v)}" ${state.rec.template === v ? 'selected' : ''}>${esc(label)}</option>`;
-  el.innerHTML = opt('', `自動判斷（依序嘗試全部 ${live.length} 個模板，取格線最吻合者）`) +
-    Object.entries(groups).map(([name, ts]) => `<optgroup label="${esc(name)}">` +
-      (ts.length > 1 ? opt('form:' + name, `${name} — 所有版本（${ts.map(t => t.version).join('／')}，自動判斷）`) : '') +
-      ts.map(t => opt(t.id, `${t.version} · ${t.file}`)).join('') + '</optgroup>').join('');
-  const hint = () => {
-    const sel = state.rec.template;
-    $('#tplhint').textContent = !sel ? '混放不同表單時使用。' : sel.startsWith('form:') ? '只在此表種的各版本間判斷；其他表單會被拒收。'
-      : '只用這一個模板對位；版式不符（含同表種的其他版本）會被拒收。';
-  };
-  el.onchange = e => { state.rec.template = e.target.value; hint(); };
-  hint();
+  const es = $('#evsel'), ts = $('#tplsel'); if (!es) return;
+  const evs = liveEvents();
+  const untagged = state.templates.filter(t => t.status !== 'retired' && !t.event_key);
+  if (state.rec.event && !evs.some(e => e.key === state.rec.event)) { state.rec.event = ''; state.rec.template = ''; }
+  const opt = (v, label, cur, dis) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''} ${dis ? 'disabled' : ''}>${esc(label)}</option>`;
+  es.innerHTML = opt('', '— 請選擇法會 —', state.rec.event) +
+    evs.map(e => opt(e.key, `${e.label}（${e.ts.length} 個模板）`, state.rec.event)).join('') +
+    (untagged.length ? `<optgroup label="未標法會（到「模板」頁補上後才能選）">${untagged.map(t => opt('x:' + t.id, `${t.name} · ${t.version}`, '', true)).join('')}</optgroup>` : '');
+  const cur = evs.find(e => e.key === state.rec.event);
+  if (state.rec.template && !(cur && cur.ts.some(t => t.id === state.rec.template))) state.rec.template = '';
+  ts.hidden = !cur;
+  if (cur) ts.innerHTML = opt('', cur.ts.length > 1 ? `所有版本（${cur.ts.map(t => t.version).join('／')}，自動判斷）` : `${cur.ts[0].version} · ${cur.ts[0].file}`, state.rec.template) +
+    (cur.ts.length > 1 ? cur.ts.map(t => opt(t.id, `只用 ${t.version} · ${t.file}`, state.rec.template)).join('') : '');
+  $('#tplhint').innerHTML = !evs.length ? '還沒有任何標了法會的模板 —— 到 <a href="#/templates">模板</a> 頁替模板填上法會。'
+    : !cur ? '每批只放同一場法會的表。別場法會的表會被拒收，並註明它看起來屬於哪一場。'
+    : state.rec.template ? '只用這一個模板對位；同場法會的其他版本也會被拒收。'
+    : '只在這場法會的模板之間判斷；混進來的別場法會表單會被拒收並註明。';
+  es.onchange = e => { state.rec.event = e.target.value; state.rec.template = ''; renderTemplateSelect(); updateStart(); };
+  ts.onchange = e => { state.rec.template = e.target.value; renderTemplateSelect(); };
 }
 function renderEngineCards() {
   const s = state.status; const wrap = $('#ecards'); wrap.innerHTML = '';
@@ -324,8 +339,8 @@ function updateStart() {
   const b = $('#start'); if (!b) return;
   const e = state.status.engines.find(x => x.id === state.rec.engine);
   const n = state.rec.files.length || (state.rec.folder?.info?.count || 0);
-  b.disabled = !n || !e || !e.available || state.rec.uploading;
-  b.textContent = n ? `開始辨識（${n} 個檔案 · ${e ? e.name : ''}）` : '開始辨識';
+  b.disabled = !n || !e || !e.available || !state.rec.event || state.rec.uploading;
+  b.textContent = !state.rec.event ? '請先選擇法會' : n ? `開始辨識（${n} 個檔案 · ${e ? e.name : ''}）` : '開始辨識';
 }
 function afterJobCreated(job) {
   state.rec.files = []; state.rec.name = ''; state.rec.folder = null; renderFiles(); renderFolderInfo();
@@ -339,7 +354,7 @@ async function startJob() {
     state.rec.uploading = true; updateStart();
     try {
       const job = await api.post('/api/jobs/from-folder', { path: state.rec.folder.path, recursive: state.rec.folderRecursive, engine: state.rec.engine,
-        template: state.rec.template, privacy: state.rec.privacy, passes: state.rec.passes, blind: state.rec.blind, name: state.rec.name || '' });
+        template: templateSel(), privacy: state.rec.privacy, passes: state.rec.passes, blind: state.rec.blind, name: state.rec.name || '' });
       afterJobCreated(job);
     } catch (e) { toast('建立批次失敗：' + e.message, 'err'); }
     finally { state.rec.uploading = false; updateStart(); }
@@ -348,7 +363,7 @@ async function startJob() {
   const fd = new FormData();
   state.rec.files.forEach(f => fd.append('files', f, f.webkitRelativePath || f.name));
   fd.append('engine', state.rec.engine); fd.append('privacy', state.rec.privacy); fd.append('passes', state.rec.passes);
-  fd.append('blind', state.rec.blind); fd.append('name', state.rec.name || ''); fd.append('template', state.rec.template);
+  fd.append('blind', state.rec.blind); fd.append('name', state.rec.name || ''); fd.append('template', templateSel());
   state.rec.uploading = true; updateStart();
   const up = $('#upload-progress'); up.hidden = false;
   const xhr = new XMLHttpRequest(); xhr.open('POST', '/api/jobs');
@@ -375,10 +390,10 @@ async function loadJobs() {
     const eb = ENGINE_BADGE[j.blind ? 'blind' : j.engine] || ['?', 'gray'];
     const stLabel = { queued: `排隊中${j.queue_position ? `（第 ${j.queue_position} 位）` : ''}`, running: (j.stage || '辨識中'), done: '完成', cancelled: '已取消', error: '錯誤', interrupted: '中斷（重啟前未完成）' }[j.status] || j.status;
     const el = h(`<div class="job">
-      <div><div class="name"><a href="#/review/${j.id}">${esc(j.name || j.id)}</a> <span class="badge ${eb[1]}">${eb[0]}</span>${j.privacy === 'strict' && !j.blind ? ' <span class="badge gray">強化遮蔽</span>' : ''}${j.template_sel ? ` <span class="badge gray" title="指定模板">${esc(templateLabel(j.template_sel))}</span>` : ''}</div>
+      <div><div class="name"><a href="#/review/${j.id}">${esc(j.name || j.id)}</a> <span class="badge ${eb[1]}">${eb[0]}</span>${j.privacy === 'strict' && !j.blind ? ' <span class="badge gray">強化遮蔽</span>' : ''}${j.event || j.template_sel ? ` <span class="badge gray" title="${esc(j.template_sel || '')}">${esc(j.event || templateLabel(j.template_sel))}</span>` : ''}</div>
         <div class="meta">${fmtTime(j.created_at)} · ${p.total} 張${j.model && !j.blind && j.engine !== 'local' ? ' · ' + esc(j.model.replace('google/', '')) : ''}${t.cost_usd && !j.blind ? ' · ' + fmtUSD(t.cost_usd) : ''}</div></div>
       <div><div class="bar"><i class="${j.status === 'error' ? 'red' : ''}" style="width:${pct}%"></i></div><div class="stage">${j.status === 'running' ? '<span class="spin"></span>' : ''}${esc(stLabel)} · ${p.done}/${p.total}</div></div>
-      <div class="small">${t.rejected ? `<span class="pill bad">拒收 ${t.rejected}</span> ` : ''}${t.errors ? `<span class="pill bad">錯誤 ${t.errors}</span> ` : ''}${t.needs_review ? `<span class="pill warn">待覆核 ${t.needs_review}</span> ` : ''}${t.confirmed ? `<span class="pill ok">已確認 ${t.confirmed}</span>` : ''}${p.done && !t.needs_review && !t.rejected && j.status === 'done' && !t.confirmed ? '<span class="pill ok">全部通過</span>' : ''}</div>
+      <div class="small">${t.rejected ? `<span class="pill bad">拒收 ${t.rejected}</span> ` : ''}${t.other_event ? `<span class="pill warn" title="這些頁看起來是別場法會的表，請移到該場的批次">其中 ${t.other_event} 張屬別場法會</span> ` : ''}${t.errors ? `<span class="pill bad">錯誤 ${t.errors}</span> ` : ''}${t.needs_review ? `<span class="pill warn">待覆核 ${t.needs_review}</span> ` : ''}${t.confirmed ? `<span class="pill ok">已確認 ${t.confirmed}</span>` : ''}${p.done && !t.needs_review && !t.rejected && j.status === 'done' && !t.confirmed ? '<span class="pill ok">全部通過</span>' : ''}</div>
       <div class="row" style="gap:6px"><button class="btn sm" data-a="toggle">${jobsExpanded === j.id ? '收合' : '明細'}</button><a class="btn sm blue" href="#/review/${j.id}">覆核</a>
         ${j.status === 'running' || j.status === 'queued' ? '<button class="btn sm danger" data-a="cancel">取消</button>' : `<button class="btn sm" data-a="rerun" title="用同一批（遮蔽後）影像跑另一個引擎，做同批盲測">重跑</button><button class="btn sm danger" data-a="del">刪除</button>`}</div></div>`);
     el.querySelector('[data-a=toggle]').onclick = () => { jobsExpanded = jobsExpanded === j.id ? null : j.id; loadJobs(); };
@@ -393,7 +408,7 @@ async function jobDetail(j) {
   let d; try { d = await api.get(`/api/jobs/${j.id}`); } catch (e) { return h('<div></div>'); }
   const rows = d.records_detail.map(r => {
     const st = r.status === 'OK' ? (r.confirmed ? '<span class="pill ok">已確認</span>' : r.needs_review ? `<span class="pill warn">待覆核 ${r.flags} 項</span>` : '<span class="pill ok">全部通過</span>')
-      : r.status === 'REJECTED' ? `<span class="pill bad" title="${esc(r.reason || '')}">拒收</span>` : r.status === 'ERROR' ? `<span class="pill bad" title="${esc(r.reason || '')}">錯誤</span>` : r.status === 'running' ? '<span class="pill info"><span class="spin"></span>辨識中</span>' : '<span class="pill muted">排隊中</span>';
+      : r.status === 'REJECTED' ? (r.other_event ? `<span class="pill warn" title="${esc(r.reason || '')}">別場法會</span>` : `<span class="pill bad" title="${esc(r.reason || '')}">拒收</span>`) : r.status === 'ERROR' ? `<span class="pill bad" title="${esc(r.reason || '')}">錯誤</span>` : r.status === 'running' ? '<span class="pill info"><span class="spin"></span>辨識中</span>' : '<span class="pill muted">排隊中</span>';
     const sum = r.status === 'OK' ? `${r.date || '—'} · ${fmtMoney(r.amount)} · ${esc(r.name1 || '—')}` : esc(r.reason || '');
     return `<a class="rec-progress" href="#/review/${j.id}/${r.rec_id}" style="color:inherit;padding:4px 0;border-bottom:1px solid var(--line2)"><span>${esc(r.file)}<span class="tiny" style="margin-left:8px">${sum}</span></span><span class="tiny">${r.elapsed_s ? r.elapsed_s + 's' : ''}</span><span class="st">${st}</span></a>`;
   }).join('');

@@ -42,7 +42,7 @@ PYTHONPATH=src python src/compare.py       # → out/compare/*.png comparison im
 PYTHONPATH=src python tests/score.py       # score against tests/gt.json (not in repo — see below)
 ```
 
-Web app (auto-discovers every `template/*.json`, tries each in turn):
+Web app (auto-discovers every `template/*.json`; each batch picks one 法會 and only its templates are tried):
 ```bash
 python -m app --engine local   # needs torch + models/OvisOCR2
 python -m app --engine cloud   # needs .env OPENROUTER_API_KEY, no torch needed
@@ -97,9 +97,21 @@ phone photos with a curved/warped page edge will fail line detection regardless 
 calibration (this is a capture-quality problem, not a template problem — see the "避免手機斜拍"
 guidance in error messages).
 
-`app/formtpl.py` loads every `template/*.json` at startup; `app/imaging.align_any()` tries each in
-order and only rejects if *all* fail. Adding a new form variant is just dropping in a new template
+`app/formtpl.py` loads every `template/*.json` at startup; `app/imaging.align_any()` tries the
+candidates and only rejects if *all* fail. Adding a new form variant is just dropping in a new template
 JSON — no code change needed on the app side.
+
+**One 法會 per batch.** Every new job must name its 法會 (`template: "event:<key>"`, or a single
+template id); there's no "try every template" mode any more (`server._resolve_templates`). The key
+comes from the template's `event` {type, year, session}, normalized by `formtpl.normalize_event`
+(session "3" / "第3場" → "第三場") so one 法會 doesn't split into two picker entries. Active templates
+without an event can't be selected; `PUT /api/templates/{id}/event` sets it — the one in-place edit
+allowed on a published template, since it changes which batches can pick it, not alignment (logged in
+`event_history`). Publishing requires an event. When a page fails every template of the batch, the runner tries
+the other active templates (`Runner._other_event`, original image only) and, if one fits, rejects with
+"looks like 法會 X" and sets `rec.other_event` — it never recognizes the page with that template. Jobs
+created before this have empty `template_ids` and still try all active templates; rerunning one infers
+its 法會 from the templates its OK records matched (`_rerun_sel`).
 
 **Identity regions.** With 20+ 法會 a year sharing near-identical grids, row lines alone can't tell
 forms apart (the 2025 先修三 aligned to the 2026 先修 B template at 19/24 rows). A template may carry

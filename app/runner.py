@@ -6,12 +6,12 @@ import os, sys, time, threading, queue, traceback
 from concurrent.futures import ThreadPoolExecutor
 import cv2
 from .config import SRC
-from . import imaging
+from . import imaging, formtpl
 from .store import now_iso
 
 if str(SRC) not in sys.path: sys.path.insert(0, str(SRC))
 import rules as R                        # noqa: E402
-from align import AlignError             # noqa: E402
+from align import AlignError, align_auto # noqa: E402
 
 ENGINE_INFO = {
     'local':  dict(name='地端 OvisOCR2', short='地端', desc='資料不離開這台電腦；每張約 25 秒；不需網路、不需 API 費用。'),
@@ -90,8 +90,11 @@ class Runner:
         try:
             self._run_record(job, rec)
         except AlignError as e:
-            rec.update(status='REJECTED', reason=f'對不上{"所選" if job.get("template_ids") else "任何已登錄的"}表單模板：{e}',
-                       hint='請確認是同一種表單、掃描完整且未嚴重歪斜（建議 300dpi 掃描、避免手機斜拍）。為避免未遮蔽的影像留存，本張已不存檔。')
+            where = f'「{job["event"]}」的模板' if job.get('event') else ('所選表單模板' if job.get('template_ids') else '任何已登錄的表單模板')
+            hint = ('請把這張移到該場法會的批次重新辨識。' if rec.get('other_event') else
+                    '請確認是本場法會的表單、掃描完整且未嚴重歪斜（建議 300dpi 掃描、避免手機斜拍）。')
+            rec.update(status='REJECTED', reason=f'對不上{where}：{e}' if not rec.get('other_event') else str(e),
+                       hint=hint + '為避免未遮蔽的影像留存，本張已不存檔。')
         except Exception as e:
             rec.update(status='ERROR', reason=f'{type(e).__name__}: {e}', trace=traceback.format_exc()[-1200:])
         finally:
@@ -102,6 +105,18 @@ class Runner:
             self.store.save_rec(rec)
             with self._count_lock:
                 self.store.recount(job)
+
+    def _other_event(self, img, cands):
+        """本批次的模板都對不上時，看看是不是別場法會的表混進來了（只提示，不改用那個模板辨識）。
+           只試原圖、不做透視校正，被拒收的頁才會多花這點時間。"""
+        tried = {t.id for t in cands}
+        for t in self.templates:
+            if not t.active or t.id in tried: continue
+            try:
+                align_auto(img, t.data); return t
+            except AlignError:
+                pass
+        return None
 
     @staticmethod
     def _normalize_crops(rec, rdir):
@@ -123,10 +138,18 @@ class Runner:
         if img is None: raise RuntimeError('暫存影像讀取失敗')
 
         ta = time.time()
-        ids = job.get('template_ids') or []           # 空 = 自動：全部模板逐一嘗試
+        ids = job.get('template_ids') or []           # 空 = 法會必選之前建立的舊批次：全部現行模板逐一嘗試
         cands = [t for t in self.templates if t.id in ids] if ids else [t for t in self.templates if t.active]
         if not cands: raise AlignError(f'批次指定的模板已不存在：{"、".join(ids)}')
-        tpl, mapper, diag, img = imaging.align_any(img, cands)
+        try:
+            tpl, mapper, diag, img = imaging.align_any(img, cands)
+        except AlignError as e:
+            other = self._other_event(img, cands) if ids else None
+            if other:
+                rec['other_event'] = dict(template_id=other.id, label=formtpl.event_label(other.event) or other.name)
+                here = f'「{job["event"]}」' if job.get('event') else '本批次'
+                raise AlignError(f'這張看起來是「{rec["other_event"]["label"]}」的表（模板 {other.id}），不屬於{here}') from None
+            raise
         rec['template'] = tpl.name; rec['template_version'] = tpl.version; rec['template_id'] = tpl.id
         rec['align'] = {k: diag[k] for k in ('table_x', 'table_w', 'y_top', 'y_unit', 'rows_matched', 'scale_ratio', 'deskew_deg', 'perspective_corrected') if k in diag}
         rec['image_size'] = [int(img.shape[1]), int(img.shape[0])]

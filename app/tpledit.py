@@ -129,8 +129,8 @@ def lint(tpl, templates=(), for_publish=False):
         for k, f in rois.items():
             if f.get('pii') and not (r['u2'] <= f['u1'] or f['u2'] <= r['u1'] or r['v2'] <= f['v1'] or f['v2'] <= r['v1']):
                 err.append(f'{name} 與個資欄位 {k} 重疊：識別區必須是印刷字樣，不能含填寫內容')
-    ev = tpl.get('event') or {}
-    if not (ev.get('type') and ev.get('year')): warn.append('未填法會類型／年度（event.type、event.year）')
+    if not formtpl.event_key(tpl.get('event')):
+        (err if for_publish else warn).append('未填法會類型／年度：批次是依法會選模板的，沒有法會的模板選不到')
     return err, warn
 
 def content_hash(tpl, sample_names):
@@ -182,7 +182,7 @@ def create(img, base=None, supersedes=None, event=None, name=None):
     note = None
     if base:
         tpl = copy.deepcopy(base.data)
-        for k in ('status', 'supersedes', 'created_at', 'ref_image', 'retired_at', 'superseded_by'): tpl.pop(k, None)
+        for k in ('status', 'supersedes', 'created_at', 'ref_image', 'retired_at', 'superseded_by', 'event_history'): tpl.pop(k, None)
         if supersedes:      # 同一張表的新版：版本號遞增，其餘沿用
             m_ = re.match(r'^(.*?)(\d+)$', str(tpl.get('version') or 'v1'))
             tpl['version'] = f'{m_.group(1)}{int(m_.group(2)) + 1}' if m_ else f'{tpl.get("version")}_2'
@@ -203,7 +203,7 @@ def create(img, base=None, supersedes=None, event=None, name=None):
         tpl = dict(name='', version='v1', note='', anchor=dict(aspect=1.0, row_v=[0.0, 0.5, 1.0]), rois={})
         fr = _guess_frame(img, tpl)
         note = '從空白開始：參考影像未遮蔽任何欄位 —— 請使用空白表。'
-    if event: tpl['event'] = {k: v for k, v in event.items() if v not in (None, '')}
+    if event: tpl['event'] = formtpl.normalize_event(event)
     if name: tpl['name'] = name
     d.update(template=tpl, frame=fr, ref_size=[int(img.shape[1]), int(img.shape[0])], note=note)
     vp, hp = detect_lines(img)
@@ -272,6 +272,7 @@ def update(did, patch, templates=()):
         p = patch.get('template', patch)
         for k in ('name', 'version', 'note', 'event', 'rois', 'identity', 'identity_min'):
             if k in p: tpl[k] = p[k]
+        if 'event' in p: tpl['event'] = formtpl.normalize_event(p['event'])
         if 'identity_min' in tpl and tpl['identity_min'] is None: tpl.pop('identity_min')
         if 'identity' in p:
             tpl['identity'] = [{k: r[k] for k in ('u1', 'v1', 'u2', 'v2', 'text', 'ppu', 'search') if k in r} for r in p['identity'] or []]
@@ -419,6 +420,26 @@ def run_test(did, templates):
             d2['test'] = {k: v for k, v in res.items() if k != 'rows'} | dict(fail_rows=[r for r in rows if not r['pass']])
             _save(d2)
     return res
+
+
+# ── 已發佈模板的法會標記 ─────────────────────────────────────
+def set_template_event(tid, event, templates):
+    """唯一允許原地改已發佈模板的地方：event 只決定「哪個批次選得到它」，不影響對位與欄位，
+       舊紀錄的覆核頁意思不變。改動記在 event_history，方便追查。"""
+    t = next((x for x in templates if x.id == tid), None)
+    if not t: raise KeyError(tid)
+    if not t.active: raise EditError(f'{tid} 已停用；請改新版 {t.data.get("superseded_by") or ""} 的法會')
+    ev = formtpl.normalize_event(event)
+    if not formtpl.event_key(ev): raise EditError('法會類型與年度都要填')
+    with _lock:
+        raw = json.loads(t.path.read_text('utf-8'))
+        old = formtpl.normalize_event(raw.get('event'))
+        if old == ev: return ev
+        hist = raw.get('event_history') or []
+        hist.append(dict(at=_now(), old=old or None, new=ev))
+        raw['event'] = ev; raw['event_history'] = hist[-20:]
+        tmp = t.path.with_suffix('.tmp'); tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1), 'utf-8'); tmp.replace(t.path)
+    return ev
 
 
 # ── 發佈 ─────────────────────────────────────────────────────

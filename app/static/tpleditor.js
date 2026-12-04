@@ -21,11 +21,13 @@ async function viewTplList() {
   catch (e) { v.innerHTML = `<div class="notice red">${esc(e.message)}</div>`; return; }
   const tpls = state.templates;
   const evTypes = [...new Set(tpls.map(t => t.event?.type).filter(Boolean).concat(TE_EVENT_TYPES))];
+  const evSessions = [...new Set(tpls.map(t => t.event?.session).filter(Boolean))];
   const live = tpls.filter(t => t.status !== 'retired'), old = tpls.filter(t => t.status === 'retired');
   const tplRow = t => `<tr data-t="${esc(t.id)}" class="${t.status === 'retired' ? 'muted' : ''}">
       <td><b class="mono">${esc(t.id)}</b><div class="tiny">${esc(t.name)}</div></td>
       <td>${esc(t.version)}</td>
-      <td>${t.event?.type ? `${esc(t.event.year || '')} ${esc(t.event.type)} <span class="tiny">${esc(t.event.session || '')}</span>` : '<span class="tiny">—</span>'}</td>
+      <td class="te-ev">${t.event_key ? esc(t.event_label) : (t.status === 'retired' ? '<span class="tiny">—</span>' : '<span class="pill warn" title="批次選不到沒標法會的模板">未標</span>')}
+        ${t.status === 'retired' ? '' : `<button class="btn sm ghost" data-act="event" title="修改法會標記：只影響哪個批次選得到它，不影響對位">✎</button>`}</td>
       <td>${t.status === 'retired' ? `<span class="pill muted">已停用</span>` : '<span class="pill ok">使用中</span>'}</td>
       <td>${t.identity?.length ? `<span class="pill ok">${t.identity.length} 區</span>` : '<span class="pill warn" title="沒有識別區：格線相同的別場法會表可能被誤收">無</span>'}</td>
       <td><button class="btn sm" data-act="samples">樣本 ${t.samples}</button></td>
@@ -43,8 +45,8 @@ async function viewTplList() {
         <label>用途</label><div><label class="opt"><input type="radio" name="nd-mode" value="copy" checked> 新法會／新年度的表（複製後重新框識別區）</label>
           <label class="opt"><input type="radio" name="nd-mode" value="supersede"> 起始模板的新版（發佈後舊版停用）</label></div>
         <label for="nd-name">表單名稱</label><input type="text" id="nd-name" placeholder="例：靈鷲山-梁皇寶懺暨瑜伽燄口法會認捐表(2025水陸第三場先修法會)">
-        <label>法會</label><div class="row" style="gap:6px"><input type="text" id="nd-ev-year" placeholder="年度" style="width:90px"><input type="text" id="nd-ev-type" list="nd-ev-types" placeholder="類型"><input type="text" id="nd-ev-session" placeholder="場次（選填）"></div>
-      </div><datalist id="nd-ev-types">${evTypes.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+        <label>法會</label><div class="row" style="gap:6px"><input type="text" id="nd-ev-year" placeholder="年度" style="width:90px"><input type="text" id="nd-ev-type" list="nd-ev-types" placeholder="類型"><input type="text" id="nd-ev-session" list="nd-ev-sessions" placeholder="場次（選填）"></div>
+      </div><datalist id="nd-ev-types">${evTypes.map(x => `<option value="${esc(x)}">`).join('')}</datalist><datalist id="nd-ev-sessions">${evSessions.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="nd-go">建立草稿並開始校準</button><span id="nd-msg" class="tiny"></span></div>
     </div>
     <div class="card"><h2>草稿</h2>${drafts.length ? `<table><tr><th>名稱</th><th>起始</th><th>測試</th><th>更新</th><th></th></tr>${drafts.map(d => `<tr>
@@ -81,12 +83,32 @@ async function viewTplList() {
   $$('tr[data-t] [data-act]').forEach(b => b.onclick = () => {
     const tid = b.closest('tr').dataset.t, act = b.dataset.act;
     if (act === 'samples') return toggleTplSamples(tid);
+    if (act === 'event') return editTplEvent(b.closest('td'), tpls.find(x => x.id === tid));
     $('#nd-base').value = tid; $$('input[name=nd-mode]').forEach(r => r.checked = r.value === act);
     const t = tpls.find(x => x.id === tid);
     if (act === 'supersede') { $('#nd-name').value = t.name; $('#nd-ev-type').value = t.event?.type || ''; $('#nd-ev-year').value = t.event?.year || ''; $('#nd-ev-session').value = t.event?.session || ''; }
     $('#nd-file').focus(); window.scrollTo({ top: 0, behavior: 'smooth' });
     toast(act === 'supersede' ? `建立 ${tid} 的新版：選一張樣本頁後按「建立草稿」` : `以 ${tid} 為起點：選新表的樣本頁、填名稱與法會後按「建立草稿」`);
   });
+}
+
+// 已發佈模板唯一可原地改的是法會標記（server: tpledit.set_template_event）
+function editTplEvent(td, t) {
+  const ev = t.event || {};
+  td.innerHTML = `<div class="row" style="gap:4px;flex-wrap:wrap">
+    <input type="text" class="ee-y" value="${esc(ev.year || '')}" placeholder="年度" style="width:64px">
+    <input type="text" class="ee-t" value="${esc(ev.type || '')}" list="nd-ev-types" placeholder="類型" style="width:150px">
+    <input type="text" class="ee-s" value="${esc(ev.session || '')}" list="nd-ev-sessions" placeholder="場次" style="width:80px">
+    <button class="btn sm primary ee-ok">存</button><button class="btn sm ee-no">取消</button></div>
+    <div class="tiny">場次寫「3」「第3場」都會存成「第三場」。同一場法會的模板要填得一樣，批次才會一起選到。</div>`;
+  $('.ee-no', td).onclick = () => viewTplList();
+  $('.ee-ok', td).onclick = async () => {
+    try {
+      const r = await api.put(`/api/templates/${t.id}/event`, { year: $('.ee-y', td).value, type: $('.ee-t', td).value, session: $('.ee-s', td).value });
+      toast(`${t.id} → ${r.event_label}`, 'ok'); viewTplList();
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  $('.ee-y', td).focus();
 }
 
 async function toggleTplSamples(tid) {

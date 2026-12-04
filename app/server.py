@@ -145,29 +145,48 @@ def _stage(job, items):
     job['progress']['total'] = len(job['records']); job['skipped'] = skipped
 
 def _resolve_templates(sel):
-    """模板選擇器 → 候選模板 id 清單。'' = 自動（全部模板逐一嘗試）；
-       'form:<名稱>' = 該表種的所有版本；其他 = 單一模板檔（檔名去副檔名）。"""
+    """批次的模板選擇 → (候選模板 id 清單, 法會)。一個批次只處理一場法會：
+         'event:<鍵>' = 該法會所有現行模板（各版本間自動判斷）；
+         '<模板 id>'  = 只用這一個模板（必須是現行版）。
+       不再有「全部模板逐一嘗試」：別場法會的表格線幾乎一樣，混在一起只會互相誤收。"""
     sel = (sel or '').strip()
-    if not sel: return []
-    ids = ([t.id for t in TPLS if t.name == sel[5:] and t.active] if sel.startswith('form:')
-           else [t.id for t in TPLS if t.id == sel])
-    if not ids: raise HTTPException(400, f'找不到模板：{sel}')
-    old = [t for t in TPLS if t.id in ids and not t.active]
-    if old: raise HTTPException(400, f'模板 {old[0].id} 已被 {old[0].data.get("superseded_by") or "新版"} 取代，請改選新版')
-    return ids
+    if not sel: raise HTTPException(400, '請先選擇這批表單屬於哪一場法會')
+    if sel.startswith('form:'): raise HTTPException(400, '已改為依法會選擇模板，請重新選擇法會')
+    if sel.startswith('event:'):
+        key = sel[6:]
+        ts = [t for t in TPLS if t.active and t.event_key == key]
+        if not ts: raise HTTPException(400, f'找不到這場法會的現行模板：{key.replace("|", " ").strip()}')
+        return [t.id for t in ts], formtpl.event_label(ts[0].event)
+    t = next((t for t in TPLS if t.id == sel), None)
+    if not t: raise HTTPException(400, f'找不到模板：{sel}')
+    if not t.active: raise HTTPException(400, f'模板 {t.id} 已被 {t.data.get("superseded_by") or "新版"} 取代，請改選新版')
+    return [t.id], formtpl.event_label(t.event) or t.name
+
+def _rerun_sel(src):
+    """舊批次（法會必選之前建立的）沒有法會：從它成功紀錄實際對上的模板推回來。"""
+    sel = src.get('template_sel') or ''
+    if sel and not sel.startswith('form:'): return sel
+    used = {r.get('template_id') for r in STORE.list_recs(src['id']) if r.get('status') == 'OK'}
+    ts = [t for t in TPLS if t.id in used]
+    keys = {t.event_key for t in ts}
+    if len(keys) == 1 and None not in keys:
+        key = keys.pop()
+        return f'event:{key}' if any(t.active and t.event_key == key for t in TPLS) else ''
+    if len(ts) == 1: return ts[0].id
+    return ''
 
 def _job_model(engine):
     return {'local': 'OvisOCR2', 'docai': DOCAI.model_label()}.get(engine) or S.get('cloud_model')
 
 def _new_job(engine, privacy, passes, blind, name, template='', **extra):
     _check_engine(engine)
-    template_ids = _resolve_templates(template)
+    template_ids, event = _resolve_templates(template)
     if privacy not in ('standard', 'strict'): privacy = 'standard'
     if engine == 'hybrid': privacy = 'strict'
     return STORE.new_job(engine=engine, privacy=privacy, passes=max(1, min(3, int(passes))), blind=bool(blind),
                          name=(name or '').strip() or f'{ENGINE_INFO[engine]["short"]} {time.strftime("%m/%d %H:%M")}',
                          model=_job_model(engine),
-                         template_sel=(template or '').strip(), template_ids=template_ids, **extra)
+                         template_sel=(template or '').strip(), template_ids=template_ids, event=event, **extra)
 
 def _finish_create(job):
     if not job['records']:
@@ -235,12 +254,12 @@ def rerun_job(jid: str, body: dict = Body(...)):
     engine = body.get('engine', src['engine']); _check_engine(engine)
     privacy = body.get('privacy', src.get('privacy', 'standard'))
     if engine == 'hybrid': privacy = 'strict'
-    template = body.get('template', src.get('template_sel', ''))
-    template_ids = _resolve_templates(template)
+    template = body.get('template') or _rerun_sel(src)
+    template_ids, event = _resolve_templates(template)
     job = STORE.new_job(engine=engine, privacy=privacy, passes=int(body.get('passes', src.get('passes', 2))), blind=bool(body.get('blind', False)),
                         name=(body.get('name') or f'{src.get("name")} → {ENGINE_INFO[engine]["short"]}'),
                         model=_job_model(engine), rerun_of=jid,
-                        template_sel=template, template_ids=template_ids)
+                        template_sel=template, template_ids=template_ids, event=event)
     staged = STORE.job_dir(job['id']) / 'staged'; staged.mkdir(parents=True, exist_ok=True)
     for r in STORE.list_recs(jid):
         if r.get('status') != 'OK': continue
@@ -276,7 +295,7 @@ def _rec_summary(r):
                 needs_review=r.get('needs_review'), confirmed=bool((r.get('review') or {}).get('confirmed')),
                 flags=len(r.get('flags') or []), cost_usd=(r.get('cloud') or {}).get('cost_usd'),
                 date=e and e['date_roc'], amount=e and e['amount'], name1=e and e['values'].get('name1'),
-                neitan=e and e['neitan'])
+                neitan=e and e['neitan'], other_event=r.get('other_event'))
 
 @app.delete('/api/jobs/{jid}')
 def delete_job(jid: str):
@@ -437,6 +456,24 @@ def _reload_templates():
 @app.get('/api/tpl-catalog')
 def tpl_catalog():
     return tpledit.catalog(TPLS)
+
+@app.get('/api/events')
+def events():
+    """新批次可選的法會：每場法會列出它的現行模板。未標法會的現行模板另列，選不到、需先補上。"""
+    ev = {}
+    for t in TPLS:
+        if not t.active or not t.event_key: continue
+        e = ev.setdefault(t.event_key, dict(key=t.event_key, label=formtpl.event_label(t.event), event=t.event, templates=[]))
+        e['templates'].append(dict(id=t.id, name=t.name, version=t.version, samples=len(tpledit.template_samples(t.id))))
+    out = sorted(ev.values(), key=lambda e: (-e['event']['year'], e['event']['type'], e['event'].get('session', '')))
+    return dict(events=out, untagged=[dict(id=t.id, name=t.name, version=t.version) for t in TPLS if t.active and not t.event_key])
+
+@app.put('/api/templates/{tid}/event')
+def tpl_set_event(tid: str, request: Request, body: dict = Body(...)):
+    _admin(request); _tpl(tid)
+    ev = _draft_call(tpledit.set_template_event, tid, body, TPLS)
+    _reload_templates()
+    return dict(event=ev, event_key=formtpl.event_key(ev), event_label=formtpl.event_label(ev))
 
 @app.get('/api/templates/{tid}/samples')
 def tpl_samples(tid: str):
