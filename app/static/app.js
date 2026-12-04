@@ -71,7 +71,8 @@ const GROUPS = [
   { title: '自由樂捐總額', keys: ['amt_wan', 'amt_qian', 'amt_bai', 'amt_shi', 'amt_yuan'], composite: 'amount' },
   { title: '姓名', keys: ['donor_name'] },
 ];
-const ENGINE_BADGE = { local: ['地端', 'local'], cloud: ['雲端', 'cloud'], hybrid: ['混合', 'both'], blind: ['盲測', 'gray'] };
+const ENGINE_BADGE = { local: ['地端', 'local'], cloud: ['雲端', 'cloud'], hybrid: ['混合', 'both'], docai: ['DocAI', 'amber'], blind: ['盲測', 'gray'] };
+const defaultPasses = eng => (eng === 'docai' ? state.status.settings.docai_passes : state.status.settings.cloud_passes) || 2;
 
 // ───────────────────────── 路由 ─────────────────────────
 window.addEventListener('hashchange', route);
@@ -85,7 +86,7 @@ async function boot() {
     state.rec.engine = first && first.id;
   }
   state.rec.privacy = state.status.settings.privacy_level || 'standard';
-  state.rec.passes = state.status.settings.cloud_passes || 2;
+  state.rec.passes = defaultPasses(state.rec.engine);
   route();
   setInterval(refreshStatus, 8000);
 }
@@ -96,7 +97,7 @@ function renderHeader() {
   const s = state.status;
   const b = $('#profile-badge'); b.textContent = s.profile_label; b.className = 'badge ' + s.profile;
   const dots = s.engines.map(e => {
-    const cls = !e.available ? 'off' : (e.id !== 'cloud' && s.local.state === 'loading') ? 'busy' : 'on';
+    const cls = !e.available ? 'off' : ((e.id === 'local' || e.id === 'hybrid') && s.local.state === 'loading') ? 'busy' : 'on';
     const extra = e.id === 'local' && s.local.state === 'loading' ? '（載入模型中）' : (e.id !== 'local' && e.model ? ' · ' + e.model.replace('google/', '') : '');
     return `<span title="${esc(e.reason || '')}"><i class="dot ${cls}"></i>${esc(e.name)}${esc(extra)}</span>`;
   });
@@ -215,6 +216,7 @@ function renderEngineCards() {
     local: ['資料不離機', '免費・不需網路', '約 25 秒/張', '3 變體共識'],
     cloud: ['先遮蔽身分證字號', 'ZDR 零保留路由', '約 5–15 秒/張', '按張計費'],
     hybrid: ['姓名不外送', '雲端讀勾選/金額/日期/編號', '地端讀姓名'],
+    docai: ['先遮蔽身分證字號', '同步呼叫・不落地', '勾選看墨跡密度', 'US$0.0015/讀'],
   };
   for (const e of s.engines) {
     const sel = state.rec.engine === e.id;
@@ -223,7 +225,7 @@ function renderEngineCards() {
       <div class="d">${esc(e.desc)}${e.model ? `<div class="tiny" style="margin-top:3px">模型：${esc(e.model)}</div>` : ''}</div>
       <div class="tags">${(tags[e.id] || []).map(t => `<span class="pill muted">${esc(t)}</span>`).join('')}</div>
       ${!e.available ? `<div class="tiny" style="margin-top:8px;color:var(--red)">${esc(e.reason || '')}</div>` : ''}</div>`);
-    c.onclick = () => { if (!e.available) { toast(e.reason || '此引擎不可用', 'err'); return; } state.rec.engine = e.id; renderEngineCards(); updateStart(); };
+    c.onclick = () => { if (!e.available) { toast(e.reason || '此引擎不可用', 'err'); return; } if (state.rec.engine !== e.id) state.rec.passes = defaultPasses(e.id); state.rec.engine = e.id; renderEngineCards(); updateStart(); };
     wrap.appendChild(c);
   }
   const eng = state.rec.engine; const o = $('#eopts');
@@ -236,6 +238,18 @@ function renderEngineCards() {
       <div><span class="field-label">讀取次數</span>
         <select id="passes"><option value="1" ${state.rec.passes == 1 ? 'selected' : ''}>1 讀（最快、最省）</option><option value="2" ${state.rec.passes == 2 ? 'selected' : ''}>2 讀取共識（建議：兩種前處理各讀一次，不一致即標記）</option><option value="3" ${state.rec.passes == 3 ? 'selected' : ''}>3 讀</option></select>
         <div class="tiny" style="margin-top:6px">外送內容 = 遮蔽後、只含模板欄位區域的影像；覆核頁可逐張檢視「實際外送影像」。路由限制：ZDR ${state.status.settings.cloud_zdr ? '開' : '關'}、資料收集 ${state.status.settings.cloud_data_collection === 'deny' ? '拒絕' : '允許'}（設定頁可調）。</div>
+      </div></div>`;
+    $$('input[name=priv]', o).forEach(r => r.onchange = () => state.rec.privacy = r.value);
+    $('#passes', o).onchange = e => state.rec.passes = +e.target.value;
+  } else if (eng === 'docai') {
+    o.innerHTML = `<div class="grid2">
+      <div><span class="field-label">外送前的地端遮蔽（隱私等級）</span>
+        <label class="opt"><input type="radio" name="priv" value="standard" ${state.rec.privacy === 'standard' ? 'checked' : ''}> <span><b>標準</b> — 遮蔽身分證字號，其餘欄位（含姓名）送 Google 辨識</span></label>
+        <label class="opt" style="margin-top:6px"><input type="radio" name="priv" value="strict" ${state.rec.privacy === 'strict' ? 'checked' : ''}> <span><b>強化</b> — 再遮蔽所有姓名欄；姓名由人工於覆核時填寫</span></label>
+      </div>
+      <div><span class="field-label">讀取次數</span>
+        <select id="passes"><option value="1" ${state.rec.passes == 1 ? 'selected' : ''}>1 讀（US$0.0015/張）</option><option value="2" ${state.rec.passes != 1 ? 'selected' : ''}>2 讀取共識（建議，US$0.003/張：原圖＋對比強化各讀一次，不一致即標記）</option></select>
+        <div class="tiny" style="margin-top:6px">外送內容與雲端 Gemini 相同（遮蔽後、只含模板欄位區域的影像）。只用同步呼叫、影像內嵌於請求，Google 端不落地。Document AI 只回傳文字與字框，勾選欄由地端墨跡密度判定。</div>
       </div></div>`;
     $$('input[name=priv]', o).forEach(r => r.onchange = () => state.rec.privacy = r.value);
     $('#passes', o).onchange = e => state.rec.passes = +e.target.value;
@@ -469,7 +483,7 @@ function renderToolbar() {
     <span class="badge ${eb[1]}">${eb[0]}${j.engine !== 'blind' && r.engine_detail?.name ? ' · ' + esc(String(r.engine_detail.name).replace('google/', '')) : ''}</span>
     ${r.template_version ? `<span class="pill muted" title="${esc(r.template || '')}">模板 ${esc(r.template_version)}</span>` : ''}
     ${r.elapsed_s ? `<span class="tiny">${r.elapsed_s}s${r.timing?.cloud ? `（雲端 ${r.timing.cloud}s）` : ''}</span>` : ''}
-    ${r.cloud && j.engine !== 'blind' ? `<span class="tiny" title="供應端：${esc(r.cloud.provider || '')}">${fmtUSD(r.cloud.cost_usd)}${r.cloud.zdr ? ' · ZDR' : ''}</span>` : ''}
+    ${r.cloud && j.engine !== 'blind' ? `<span class="tiny" title="供應端：${esc(r.cloud.provider || '')}">${fmtUSD(r.cloud.cost_usd)}${r.cloud.zdr ? ' · ZDR' : ''}${r.cloud.sync_only ? ' · 同步不落地' : ''}</span>` : ''}
     <span class="grow"></span>
     ${r.status === 'OK' ? `<button class="btn sm ${state.rv.boxes ? '' : 'ghost'}" id="btn-boxes" title="顯示／隱藏欄位框">${state.rv.boxes ? '隱藏框線' : '顯示框線'}</button>` : ''}
     ${r.privacy?.payload ? `<button class="btn sm" id="btn-payload" title="這就是實際送到雲端的影像（遮蔽後、只含欄位區域）">查看外送影像</button>` : ''}
@@ -691,8 +705,8 @@ function renderEval(res) {
         ${card('靜默錯誤', m.fields_total ? m.wrong_silent : '—', m.fields_total ? `答錯又沒被攔下 · 另有 ${m.wrong_flagged} 個錯誤已標記待覆核（${pct(m.silent_rate)} 靜默率）` : '', m.fields_total ? (m.wrong_silent === 0 ? 'good' : 'bad') : '')}
         ${card('需人工複核比例', pct(m.review_rate), `${m.records_need_review}/${m.n_ok} 張有待確認欄位 · 欄位級 ${pct(m.field_flag_rate)}（${m.fields_flagged}/${m.fields_all}）`)}
         ${card('速度', m.mean_elapsed_s != null ? m.mean_elapsed_s + ' 秒/張' : '—', `中位數 ${m.median_elapsed_s ?? '—'} 秒 · 批次吞吐約 ${m.throughput_per_hour ?? '—'} 張/小時${m.wall_s ? ` · 全批 ${m.wall_s} 秒` : ''}`)}
-        ${card('成本', m.engine === 'local' ? 'NT$ 0 API' : `NT$ ${m.cost_per_form_twd}/張`, m.engine === 'local' ? '地端主機 + 維護人力另計' : `本批 US$${m.cost_usd} · ${m.tokens.prompt.toLocaleString()} 入 / ${m.tokens.completion.toLocaleString()} 出 tokens · 年 ${(s.annual_volume || 13000).toLocaleString()} 張約 NT$ ${m.annual_twd.toLocaleString()}（匯率 ${s.usd_twd}）`)}
-        ${card('安全性', m.engine === 'local' ? '資料不離機' : `外送 ${m.sent_to_cloud} 張`, m.engine === 'local' ? '看主機安全、備份與更新維護' : `身分證字號一律遮蔽${m.privacy === 'strict' ? '、姓名遮蔽' : ''} · ZDR 路由 · 供應端：${(m.providers || []).join('、') || '—'}`)}
+        ${card('成本', m.engine === 'local' ? 'NT$ 0 API' : `NT$ ${m.cost_per_form_twd}/張`, m.engine === 'local' ? '地端主機 + 維護人力另計' : m.engine === 'docai' ? `本批 US$${m.cost_usd} · 按讀計費（US$1.5／千讀）· 年 ${(s.annual_volume || 13000).toLocaleString()} 張約 NT$ ${m.annual_twd.toLocaleString()}（匯率 ${s.usd_twd}）` : `本批 US$${m.cost_usd} · ${m.tokens.prompt.toLocaleString()} 入 / ${m.tokens.completion.toLocaleString()} 出 tokens · 年 ${(s.annual_volume || 13000).toLocaleString()} 張約 NT$ ${m.annual_twd.toLocaleString()}（匯率 ${s.usd_twd}）`)}
+        ${card('安全性', m.engine === 'local' ? '資料不離機' : `外送 ${m.sent_to_cloud} 張`, m.engine === 'local' ? '看主機安全、備份與更新維護' : `身分證字號一律遮蔽${m.privacy === 'strict' ? '、姓名遮蔽' : ''} · ${m.engine === 'docai' ? 'Google 同步呼叫、不落地' : 'ZDR 路由'} · 供應端：${(m.providers || []).join('、') || '—'}`)}
         ${card('覆核修正', m.confirmed ? m.corrected_fields : '—', m.confirmed ? `${m.confirmed} 張已確認，人工共修正 ${m.corrected_fields} 個欄位` : '尚未有已確認的紀錄')}
       </div></div>`; }).join('')}</div></div>`;
   const allFields = {}; J.forEach(m => Object.entries(m.per_field).forEach(([k, pf]) => allFields[k] = pf.label));
@@ -749,6 +763,20 @@ async function viewSettings() {
       <label for="cloud_timeout_s">逾時（秒）</label><input type="number" id="cloud_timeout_s" min="20" max="600" value="${s.cloud_timeout_s}">
       <label for="privacy_level">預設隱私等級</label><select id="privacy_level"><option value="standard" ${s.privacy_level === 'standard' ? 'selected' : ''}>標準（遮蔽身分證字號）</option><option value="strict" ${s.privacy_level === 'strict' ? 'selected' : ''}>強化（再遮蔽所有姓名欄）</option></select>
     </div></div>
+  ${st.docai ? `<div class="card"><h2>Google Document AI</h2>
+    <div class="kv">
+      <b>憑證</b><span>${st.docai.installed ? '<span class="pill ok">已就緒</span>' : `<span class="pill bad">不可用</span> ${esc(st.docai.reason || '')}`} <button class="btn sm" id="chk-docai">測試連線</button><div id="docai-info" class="tiny" style="margin-top:4px"></div>
+        <div class="tiny">使用 Google 應用程式預設憑證（<code>gcloud auth application-default login</code>），不收 API 金鑰、不存在設定檔。</div></span>
+      <b>處理器</b><span><code style="word-break:break-all">${esc(s.docai_processor)}</code></span>
+      <b>配額專案</b><span><code>${esc(s.docai_quota_project)}</code></span>
+    </div><hr>
+    <div class="settings-grid">
+      <label for="docai_passes">預設讀取次數</label><input type="number" id="docai_passes" min="1" max="2" value="${s.docai_passes}">
+      <div class="desc">2 讀＝原圖與對比強化各讀一次，不一致即送覆核；每讀 US$0.0015。</div>
+      <label for="docai_language_hints">語言提示</label><input type="text" id="docai_language_hints" value="${esc(s.docai_language_hints)}" placeholder="空白＝不設，例 zh-Hant">
+      <label for="google_timeout_s">逾時（秒）</label><input type="number" id="google_timeout_s" min="10" max="300" value="${s.google_timeout_s}">
+      <div class="desc">處理器版本與配額專案固定於程式設定（<code>app/config.py</code>），不在此修改：版本變動會讓評測結果無法比較。</div>
+    </div></div>` : ''}
   <div class="card"><h2>成本與評測參數</h2><div class="settings-grid">
     <label for="usd_twd">美元匯率</label><input type="number" id="usd_twd" step="0.1" value="${s.usd_twd}">
     <label for="annual_volume">年度張數</label><input type="number" id="annual_volume" value="${s.annual_volume}">
@@ -765,11 +793,12 @@ async function viewSettings() {
     <div class="step"><span class="n">2</span><div>身分證字號區域塗灰後才存檔（任何引擎皆同）；強化模式再塗灰功德主姓名 1／2、外壇功德主、捐款人姓名。</div></div>
     <div class="step"><span class="n">3</span><div>外送的影像只裁到模板定義的欄位聯集範圍，表單其他區域不會離開電腦；覆核頁每一張都能看「實際外送影像」。</div></div>
     <div class="step"><span class="n">4</span><div>請求帶 <code>provider.zdr=true</code>、<code>data_collection=deny</code>，只路由到零保留、不收集資料的端點；回應只要求 JSON 轉寫，推理內容不回傳。</div></div>
+    <div class="step"><span class="n">4b</span><div>Google Document AI：只用同步 <code>:process</code> 呼叫，影像以 base64 內嵌於請求、不經 <code>gs://</code>，Google 端只在記憶體處理不落地；本機不記錄回應內容。</div></div>
     <div class="step"><span class="n">5</span><div>本機只保存遮蔽後影像、欄位裁切、辨識結果與覆核值，依保存天數自動刪除，也可一鍵清除。</div></div></div>`;
   $$('.toggle[data-s]').forEach(t => t.onclick = () => t.classList.toggle('on'));
   $('#save-settings').onclick = async () => {
     const patch = {};
-    for (const id of ['cloud_model', 'cloud_reasoning_effort', 'cloud_service_tier', 'cloud_passes', 'cloud_concurrency', 'cloud_timeout_s', 'privacy_level', 'usd_twd', 'annual_volume', 'retention_days']) patch[id] = $('#' + id).value;
+    for (const id of ['cloud_model', 'cloud_reasoning_effort', 'cloud_service_tier', 'cloud_passes', 'cloud_concurrency', 'cloud_timeout_s', 'privacy_level', 'usd_twd', 'annual_volume', 'retention_days', 'docai_passes', 'docai_language_hints', 'google_timeout_s']) { const el = $('#' + id); if (el) patch[id] = el.value; }
     patch.cloud_zdr = $('.toggle[data-s=cloud_zdr]').classList.contains('on');
     patch.cloud_data_collection = $('.toggle[data-s=cloud_data_collection]').classList.contains('on') ? 'deny' : 'allow';
     try { await api.put('/api/settings', patch); toast('已儲存', 'ok'); await refreshStatus(); } catch (e) { toast(e.message, 'err'); }
@@ -777,6 +806,7 @@ async function viewSettings() {
   $('#key-save').onclick = async () => { const k = $('#key-input').value.trim(); if (!k) return; try { await api.put('/api/settings', { openrouter_api_key: k }); $('#key-input').value = ''; toast('金鑰已儲存', 'ok'); await refreshStatus(); viewSettings(); } catch (e) { toast(e.message, 'err'); } };
   const kc = $('#key-clear'); if (kc) kc.onclick = async () => { await api.put('/api/settings', { openrouter_api_key: '' }); toast('已移除'); await refreshStatus(); viewSettings(); };
   $('#chk-key').onclick = async () => { const el = $('#key-info'); el.textContent = '檢查中…'; const r = await api.get('/api/cloud/key'); el.innerHTML = r.ok ? `<span style="color:var(--green)">有效</span> · 名稱：<b>${esc(r.label || '—')}</b> · 已用 US$${(r.usage ?? 0).toFixed ? (+r.usage).toFixed(3) : r.usage}${r.limit != null ? ` / 上限 US$${r.limit}` : ''}${r.credits_total != null ? ` · 帳戶額度 US$${r.credits_total}（已用 ${(+r.credits_used).toFixed(3)}）` : ''}` : `<span style="color:var(--red)">${esc(r.error)}</span>`; };
+  const cd = $('#chk-docai'); if (cd) cd.onclick = async () => { const el = $('#docai-info'); el.textContent = '檢查中…'; const r = await api.get('/api/docai/check'); el.innerHTML = r.ok ? '<span style="color:var(--green)">憑證有效</span>（只取得 token，未呼叫計費 API）' : `<span style="color:var(--red)">${esc(r.error)}</span>`; await refreshStatus(); };
   $('#load-models').onclick = async () => {
     const b = $('#load-models'); b.disabled = true; b.textContent = '載入…';
     try { const ms = await api.get('/api/cloud/models'); const cur = $('#cloud_model').value;
