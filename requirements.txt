@@ -24,3 +24,6 @@ pillow-heif==1.7.0             # iPhone HEIC 上傳解碼
 
 # --- 雲端引擎（app/engines/cloud_engine.py，OpenRouter）---
 httpx==0.28.1
+
+# --- Google OCR 引擎（app/engines/google_engine.py：Vision 用 API 金鑰、Document AI 用 ADC）---
+google-auth==2.62.0            # 只用來取得／刷新 ADC token；呼叫本身走 httpx REST，不需 google-cloud-* SDK
