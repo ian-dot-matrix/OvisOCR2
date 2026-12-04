@@ -1,4 +1,4 @@
-/* 內壇樂捐表辨識 — 前端（無建置流程的單頁應用）。
+/* 法會捐款表辨識 — 前端（無建置流程的單頁應用）。
    原則：每一個辨識值旁邊都看得到原件裁切；需要人看的欄位一律標紅置頂；一鍵確認、鍵盤可走完整流程。 */
 'use strict';
 
@@ -377,14 +377,21 @@ async function startJob() {
   xhr.onerror = () => { state.rec.uploading = false; up.hidden = true; toast('上傳失敗', 'err'); updateStart(); };
   xhr.send(fd);
 }
-let jobsExpanded = null;
+let jobsExpanded = null, jobsLoading = false, jobsAgain = false;
 async function loadJobs() {
+  // 每 1.5 秒輪詢：先在畫面外組好整份清單（含展開的明細），最後一次替換。
+  // 若先清空再 await 明細，頁面高度會瞬間縮短，瀏覽器就把捲動位置拉回頂端。
+  if (jobsLoading) { jobsAgain = true; return; }       // 進行中：結束後再跑一次（例如點了「明細」）
+  jobsLoading = true;
+  try { do { jobsAgain = false; await renderJobs(); } while (jobsAgain); } finally { jobsLoading = false; }
+}
+async function renderJobs() {
   try { state.jobs = await api.get('/api/jobs'); } catch (e) { return; }
   const wrap = $('#jobs'); if (!wrap) return;
   if (!state.jobs.length) { wrap.innerHTML = '<div class="muted small" style="padding:10px 0">尚無批次</div>'; return; }
   const running = state.jobs.find(j => j.status === 'running');
   if (running && jobsExpanded == null) jobsExpanded = running.id;
-  wrap.innerHTML = '';
+  const frag = document.createDocumentFragment();
   for (const j of state.jobs.slice(0, 12)) {
     const t = j.totals, p = j.progress; const pct = p.total ? Math.round(p.done / p.total * 100) : 0;
     const eb = ENGINE_BADGE[j.blind ? 'blind' : j.engine] || ['?', 'gray'];
@@ -400,9 +407,10 @@ async function loadJobs() {
     const c = el.querySelector('[data-a=cancel]'); if (c) c.onclick = async () => { await api.post(`/api/jobs/${j.id}/cancel`); toast('已要求取消，將在目前這張完成後停止'); };
     const d = el.querySelector('[data-a=del]'); if (d) d.onclick = async () => { if (!confirm(`刪除批次「${j.name}」及其所有影像與結果？`)) return; await api.del(`/api/jobs/${j.id}`); toast('已刪除'); loadJobs(); refreshStatus(); };
     const r = el.querySelector('[data-a=rerun]'); if (r) r.onclick = () => rerunDialog(j);
-    wrap.appendChild(el);
-    if (jobsExpanded === j.id) wrap.appendChild(await jobDetail(j));
+    frag.appendChild(el);
+    if (jobsExpanded === j.id) frag.appendChild(await jobDetail(j));
   }
+  wrap.replaceChildren(frag);
 }
 async function jobDetail(j) {
   let d; try { d = await api.get(`/api/jobs/${j.id}`); } catch (e) { return h('<div></div>'); }
@@ -464,14 +472,15 @@ function renderRecList() {
   const counts = { all: j.records_detail.length, review: j.records_detail.filter(r => r.status === 'OK' && r.needs_review && !r.confirmed).length, confirmed: j.records_detail.filter(r => r.confirmed).length, rejected: j.records_detail.filter(r => r.status === 'REJECTED' || r.status === 'ERROR').length };
   $('#rv-chips').innerHTML = [['all', '全部'], ['review', '待覆核'], ['confirmed', '已確認'], ['rejected', '拒收']].map(([k, l]) => `<span class="chip ${f === k ? 'sel' : ''}" data-k="${k}">${l} ${counts[k]}</span>`).join('');
   $$('#rv-chips .chip').forEach(c => c.onclick = () => { state.rv.filter = c.dataset.k; renderRecList(); });
-  const list = $('#rv-list'); list.innerHTML = '';
+  const list = $('#rv-list'); const frag = document.createDocumentFragment();   // 輪詢重繪時一次替換，不讓清單捲回頂端
   const rows = j.records_detail.filter(r => f === 'all' || (f === 'review' && r.status === 'OK' && r.needs_review && !r.confirmed) || (f === 'confirmed' && r.confirmed) || (f === 'rejected' && (r.status === 'REJECTED' || r.status === 'ERROR')));
   for (const r of rows) {
     const ico = r.status === 'OK' ? (r.confirmed ? '✅' : r.needs_review ? '🔶' : '🟢') : r.status === 'REJECTED' ? '⛔' : r.status === 'ERROR' ? '❌' : r.status === 'running' ? '⏳' : '·';
     const el = h(`<div class="rec ${r.rec_id === state.rv.rid ? 'sel' : ''}"><span class="ico">${ico}</span><div class="grow" style="min-width:0"><div class="fn" title="${esc(r.file)}">${esc(r.file)}</div><div class="sm">${r.status === 'OK' ? `${r.date || '—'} · ${fmtMoney(r.amount)}${r.name1 ? ' · ' + esc(r.name1) : ''}` : esc(r.reason || ST[r.status]?.[0] || r.status)}</div></div></div>`);
     el.onclick = () => { state.rv.rid = r.rec_id; nav(`#/review/${state.rv.jid}/${r.rec_id}`); };
-    list.appendChild(el);
+    frag.appendChild(el);
   }
+  list.replaceChildren(frag);
   if (!rows.length) list.innerHTML = '<div class="muted small" style="padding:14px">沒有符合的紀錄</div>';
 }
 async function loadRecord() {

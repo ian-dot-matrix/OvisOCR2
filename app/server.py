@@ -20,7 +20,7 @@ from .engines.google_engine import DocAIEngine, GoogleError
 VERSION = '0.9.0-dev'
 STATIC = Path(__file__).parent / 'static'
 
-app = FastAPI(title='內壇樂捐表辨識', version=VERSION, docs_url=None, redoc_url=None)
+app = FastAPI(title='法會捐款表辨識', version=VERSION, docs_url=None, redoc_url=None)
 
 @app.middleware('http')
 async def no_cache(request: Request, call_next):
@@ -631,7 +631,7 @@ app.mount('/static', StaticFiles(directory=str(STATIC)), name='static')
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description='內壇樂捐表辨識 — 地端 / 雲端 雙版本應用程式')
+    ap = argparse.ArgumentParser(description='法會捐款表辨識 — 地端 / 雲端 雙版本應用程式')
     ap.add_argument('--engine', choices=PROFILES, default=os.environ.get('OCR_ENGINE', 'both'),
                     help='local=地端版（OvisOCR2）；cloud=雲端版（OpenRouter Gemini）；both=評測版')
     ap.add_argument('--port', type=int, default=int(os.environ.get('PORT', 8765)))
@@ -641,6 +641,6 @@ def main(argv=None):
     init(a.engine)
     import uvicorn
     url = f'http://{a.host}:{a.port}'
-    print(f'內壇樂捐表辨識 {VERSION}  版本={a.engine}  資料夾={DATA}\n→ {url}')
+    print(f'法會捐款表辨識 {VERSION}  版本={a.engine}  資料夾={DATA}\n→ {url}')
     if a.open: threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     uvicorn.run(app, host=a.host, port=a.port, log_level='warning')
