@@ -194,7 +194,8 @@ def create(img, base=None, supersedes=None, event=None, name=None):
         tpl = dict(name='', version='v1', note='', anchor=dict(aspect=1.0, row_v=[0.0, 0.5, 1.0]), rois={})
         fr = _guess_frame(img, tpl)
         note = '從空白開始：參考影像未遮蔽任何欄位 —— 請使用空白表。'
-    if event: tpl['event'] = formtpl.normalize_event(event)
+    event = formtpl.normalize_event(event)
+    if event: tpl['event'] = event     # 表單欄位全空 → 沿用起始模板（新版）的法會，不要用 {} 蓋掉
     if name: tpl['name'] = name
     d.update(template=tpl, frame=fr, ref_size=[int(img.shape[1]), int(img.shape[0])], note=note)
     vp, hp = detect_lines(img)
