@@ -76,6 +76,7 @@ def catalog(templates):
     """所有已登錄模板的欄位 key → 型別／標籤。匯出欄位靠 key 對齊，編輯器據此提示沿用既有 key。"""
     out = {}
     for t in templates:
+        if t.deleted: continue
         for k, r in t.rois.items():
             e = out.setdefault(k, dict(type=r.get('type'), types=[], label=r.get('label'), pii=r.get('pii'), templates=[]))
             if r.get('type') not in e['types']: e['types'].append(r.get('type'))
@@ -182,7 +183,8 @@ def create(img, base=None, supersedes=None, event=None, name=None):
     note = None
     if base:
         tpl = copy.deepcopy(base.data)
-        for k in ('status', 'supersedes', 'created_at', 'ref_image', 'retired_at', 'superseded_by', 'event_history'): tpl.pop(k, None)
+        for k in ('status', 'supersedes', 'created_at', 'ref_image', 'retired_at', 'superseded_by', 'event_history',
+              'name_history', 'deleted_at', 'deleted_from'): tpl.pop(k, None)
         if supersedes:      # 同一張表的新版：版本號遞增，其餘沿用
             m_ = re.match(r'^(.*?)(\d+)$', str(tpl.get('version') or 'v1'))
             tpl['version'] = f'{m_.group(1)}{int(m_.group(2)) + 1}' if m_ else f'{tpl.get("version")}_2'
@@ -401,7 +403,7 @@ def run_test(did, templates):
          own    草稿的樣本（含參考影像）→ 草稿模板必須接受
          steal  其他模板的樣本 → 草稿模板必須拒收（否則別場法會的表會被讀成這張）
          stolen 草稿的樣本 → 其他模板必須拒收（否則自動判斷可能挑錯版）
-       被取代的舊版不列入「其他模板」。沒有樣本的模板無法驗證，列為警告。"""
+       被取代的舊版、已刪除的模板都不列入「其他模板」。沒有樣本的模板無法驗證，列為警告。"""
     with _lock:
         d = load(did)
     tpl = d['template']; ddir = _ddir(did)
@@ -444,6 +446,7 @@ def set_template_event(tid, event, templates):
        舊紀錄的覆核頁意思不變。改動記在 event_history，方便追查。"""
     t = next((x for x in templates if x.id == tid), None)
     if not t: raise KeyError(tid)
+    if t.deleted: raise EditError(f'{tid} 已刪除；請先復原')
     if not t.active: raise EditError(f'{tid} 已停用；請改新版 {t.data.get("superseded_by") or ""} 的法會')
     ev = formtpl.normalize_event(event)
     if not formtpl.event_key(ev): raise EditError('法會類型與年度都要填')
@@ -454,8 +457,86 @@ def set_template_event(tid, event, templates):
         hist = raw.get('event_history') or []
         hist.append(dict(at=_now(), old=old or None, new=ev))
         raw['event'] = ev; raw['event_history'] = hist[-20:]
-        tmp = t.path.with_suffix('.tmp'); tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1), 'utf-8'); tmp.replace(t.path)
+        _write_raw(t.path, raw)
     return ev
+
+
+def _write_raw(path: Path, raw):
+    tmp = path.with_suffix('.tmp'); tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1), 'utf-8'); tmp.replace(path)
+
+def _find(tid, templates):
+    t = next((x for x in templates if x.id == tid), None)
+    if not t: raise KeyError(tid)
+    return t
+
+def rename_template(tid, name, templates):
+    """改已發佈模板的顯示名稱（不是 id：舊紀錄、取代鏈、樣本庫都用 id 找它）。
+       名稱不影響對位與欄位，跟法會標記一樣允許原地改，記在 name_history。"""
+    t = _find(tid, templates)
+    name = re.sub(r'\s+', ' ', str(name or '')).strip()
+    if not name: raise EditError('名稱不能空白')
+    if len(name) > 200: raise EditError('名稱太長（上限 200 字）')
+    with _lock:
+        raw = json.loads(t.path.read_text('utf-8'))
+        if raw.get('name') == name: return name
+        hist = raw.get('name_history') or []
+        hist.append(dict(at=_now(), old=raw.get('name'), new=name))
+        raw['name'] = name; raw['name_history'] = hist[-20:]
+        _write_raw(t.path, raw)
+    return name
+
+def delete_template(tid, templates):
+    """軟刪除：status=deleted，檔案、參考影像、樣本都留著（舊紀錄的覆核頁還要用它的欄位定義），
+       但不再參與批次、自動判斷、互撞測試。若它是某舊版的取代者，舊版恢復使用中 ——
+       刪掉建錯的新版等於退回上一版。回傳被恢復的舊版 id。"""
+    t = _find(tid, templates)
+    if t.deleted: raise EditError(f'{tid} 已刪除')
+    with _lock:
+        raw = json.loads(t.path.read_text('utf-8'))
+        raw.update(status='deleted', deleted_at=_now(), deleted_from=t.status)
+        _write_raw(t.path, raw)
+        prev = next((x for x in templates if x.id == raw.get('supersedes')), None)
+        if prev and prev.status == 'retired' and prev.data.get('superseded_by') == tid and t.status == 'active':
+            p = json.loads(prev.path.read_text('utf-8'))
+            p['status'] = 'active'
+            for k in ('retired_at', 'superseded_by'): p.pop(k, None)
+            _write_raw(prev.path, p)
+            return prev.id
+    return None
+
+def restore_template(tid, templates):
+    """復原軟刪除的模板，回到刪除前的狀態；它若是取代者，舊版再次停用。回傳被停用的舊版 id。"""
+    t = _find(tid, templates)
+    if not t.deleted: raise EditError(f'{tid} 沒有被刪除')
+    with _lock:
+        raw = json.loads(t.path.read_text('utf-8'))
+        back = raw.pop('deleted_from', None) or 'active'
+        raw.pop('deleted_at', None)
+        prev = next((x for x in templates if x.id == raw.get('supersedes')), None)
+        if back == 'active' and prev and prev.active:
+            sb = prev.data.get('superseded_by')
+            if sb and sb != tid: raise EditError(f'{prev.id} 已被 {sb} 取代，不能再復原 {tid}')
+            p = json.loads(prev.path.read_text('utf-8'))
+            p.update(status='retired', retired_at=_now(), superseded_by=tid)
+            _write_raw(prev.path, p)
+        else:
+            prev = None
+        raw['status'] = back
+        _write_raw(t.path, raw)
+    return prev.id if prev else None
+
+def purge_template(tid, templates, used_by):
+    """永久刪除：只限已軟刪除、且沒有任何紀錄用過的模板（used_by = 用過它的批次 id 清單）。
+       模板檔、參考影像、樣本庫一起刪。"""
+    t = _find(tid, templates)
+    if not t.deleted: raise EditError('請先刪除（可復原），再永久刪除')
+    if used_by: raise EditError(f'{tid} 被 {len(used_by)} 個批次的紀錄使用（{"、".join(used_by[:5])}…），永久刪除會讓它們的覆核頁找不到欄位定義；請先刪除那些批次')
+    if any(x.data.get('supersedes') == tid or x.data.get('superseded_by') == tid for x in templates if x.id != tid):
+        raise EditError(f'{tid} 在其他模板的版本鏈上，保留檔案以便追查')
+    with _lock:
+        t.path.unlink(missing_ok=True)
+        (REFS / f'{tid}.png').unlink(missing_ok=True)
+        shutil.rmtree(SAMPLES / tid, ignore_errors=True)
 
 
 # ── 發佈 ─────────────────────────────────────────────────────
@@ -471,6 +552,8 @@ def publish(did, tid, templates):
         err, _ = lint(tpl, templates, for_publish=True)
         if err: raise EditError('；'.join(err))
         sup = next((t for t in templates if t.id == d.get('supersedes')), None)
+        if d.get('supersedes') and not (sup and sup.active):
+            raise EditError(f'要取代的 {d["supersedes"]} 已停用或已刪除；請改用「複製為新表」重建草稿')
         tpl.update(status='active', created_at=_now(), ref_image=f'{tid}.png')
         if sup: tpl['supersedes'] = sup.id
         order = ['name', 'version', 'note', 'event', 'status', 'supersedes', 'created_at', 'anchor',

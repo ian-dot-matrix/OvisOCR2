@@ -139,7 +139,7 @@ class Runner:
 
         ta = time.time()
         ids = job.get('template_ids') or []           # 空 = 法會必選之前建立的舊批次：全部現行模板逐一嘗試
-        cands = [t for t in self.templates if t.id in ids] if ids else [t for t in self.templates if t.active]
+        cands = [t for t in self.templates if t.id in ids and not t.deleted] if ids else [t for t in self.templates if t.active]
         if not cands: raise AlignError(f'批次指定的模板已不存在：{"、".join(ids)}')
         try:
             tpl, mapper, diag, img = imaging.align_any(img, cands)

@@ -494,6 +494,33 @@ def tpl_set_event(tid: str, request: Request, body: dict = Body(...)):
     _reload_templates()
     return dict(event=ev, event_key=formtpl.event_key(ev), event_label=formtpl.event_label(ev))
 
+def _no_running(what):
+    if any(RUNNER.current.values()): raise HTTPException(409, f'有批次執行中，請等它結束再{what}（避免同一批次前後用到不同模板集）')
+
+@app.put('/api/templates/{tid}/name')
+def tpl_rename(tid: str, request: Request, body: dict = Body(...)):
+    _admin(request); _tpl(tid)
+    name = _draft_call(tpledit.rename_template, tid, body.get('name'), TPLS)
+    _reload_templates()
+    return dict(name=name)
+
+@app.delete('/api/templates/{tid}')
+def tpl_delete(tid: str, request: Request, purge: bool = False):
+    """預設軟刪除（可復原）；purge=true 永久刪除已軟刪除、且沒有紀錄用過的模板。"""
+    _admin(request); _tpl(tid); _no_running('刪除模板')
+    if purge:
+        used = [j['id'] for j in STORE.list_jobs() if any(r.get('template_id') == tid for r in STORE.list_recs(j['id']))]
+        _draft_call(tpledit.purge_template, tid, TPLS, used)
+        _reload_templates(); return dict(ok=True, purged=True)
+    restored = _draft_call(tpledit.delete_template, tid, TPLS)
+    _reload_templates(); return dict(ok=True, reactivated=restored)
+
+@app.post('/api/templates/{tid}/restore')
+def tpl_restore(tid: str, request: Request):
+    _admin(request); _tpl(tid); _no_running('復原模板')
+    retired = _draft_call(tpledit.restore_template, tid, TPLS)
+    _reload_templates(); return dict(ok=True, retired=retired)
+
 @app.get('/api/templates/{tid}/samples')
 def tpl_samples(tid: str):
     _tpl(tid); return dict(samples=tpledit.template_samples(tid))
@@ -610,7 +637,7 @@ def drafts_test(did: str, request: Request):
 @app.post('/api/tpl-drafts/{did}/publish')
 def drafts_publish(did: str, request: Request, body: dict = Body(...)):
     _admin(request)
-    if any(RUNNER.current.values()): raise HTTPException(409, '有批次執行中，請等它結束再發佈（避免同一批次前後用到不同模板集）')
+    _no_running('發佈')
     res = _draft_call(tpledit.publish, did, (body.get('id') or '').strip(), TPLS)
     _reload_templates()
     return res

@@ -47,14 +47,19 @@ class Template:
         self.id = path.stem
         self.rois = self.data['rois']
         # status: active（預設）／retired（被新版取代：仍載入，讓舊紀錄的覆核頁找得到欄位定義，
-        # 但不再參與自動判斷，新批次也不能指定）
+        # 但不再參與自動判斷，新批次也不能指定）／deleted（使用者刪除：同樣保留檔案給舊紀錄，
+        # 但不參與任何判斷、互撞測試、key 命名學習，清單預設隱藏，可復原）
         self.status = self.data.get('status', 'active')
         self.event = normalize_event(self.data.get('event'))
         self.event_key = event_key(self.event)      # None = 未標法會：新批次選不到，需先補上
 
     @property
     def active(self):
-        return self.status != 'retired'
+        return self.status not in ('retired', 'deleted')
+
+    @property
+    def deleted(self):
+        return self.status == 'deleted'
 
     @property
     def never_keys(self):            # 永不辨識、永不儲存（身分證字號）
@@ -86,7 +91,8 @@ class Template:
                     never_keys=self.never_keys, name_keys=self.name_keys,
                     anchor=self.data.get('anchor'), status=self.status, event=self.event,
                     event_key=self.event_key, event_label=event_label(self.event),
-                    supersedes=self.data.get('supersedes'),
+                    supersedes=self.data.get('supersedes'), superseded_by=self.data.get('superseded_by'),
+                    deleted_at=self.data.get('deleted_at'),
                     identity=[{k: v for k, v in r.items() if k != 'patch'} for r in self.data.get('identity') or []])
 
 def load_all():

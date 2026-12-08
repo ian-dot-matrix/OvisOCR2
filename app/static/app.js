@@ -207,7 +207,7 @@ function templateLabel(sel) {
 function liveEvents() {
   const ev = {};
   for (const t of state.templates) {
-    if (t.status === 'retired' || !t.event_key) continue;      // 已被取代的只留給舊紀錄的覆核頁
+    if (t.status === 'retired' || t.status === 'deleted' || !t.event_key) continue;      // 已被取代的只留給舊紀錄的覆核頁
     (ev[t.event_key] = ev[t.event_key] || { key: t.event_key, label: t.event_label, year: t.event.year, ts: [] }).ts.push(t);
   }
   return Object.values(ev).sort((a, b) => b.year - a.year || a.label.localeCompare(b.label, 'zh-Hant'));
@@ -215,7 +215,7 @@ function liveEvents() {
 function renderTemplateSelect() {
   const es = $('#evsel'), ts = $('#tplsel'); if (!es) return;
   const evs = liveEvents();
-  const untagged = state.templates.filter(t => t.status !== 'retired' && !t.event_key);
+  const untagged = state.templates.filter(t => t.status !== 'retired' && t.status !== 'deleted' && !t.event_key);
   if (state.rec.event && !evs.some(e => e.key === state.rec.event)) { state.rec.event = ''; state.rec.template = ''; }
   const opt = (v, label, cur, dis) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''} ${dis ? 'disabled' : ''}>${esc(label)}</option>`;
   es.innerHTML = opt('', '— 請選擇法會 —', state.rec.event) +
