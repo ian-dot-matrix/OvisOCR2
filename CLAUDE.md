@@ -124,7 +124,12 @@ high-contrast black printed text: colored text on a banner washes out in graysca
 **Template editor (`app/tpledit.py` + `/api/tpl-drafts*`; UI `app/static/tpleditor.js`, route `#/templates`).**
 Draft → calibrate → collision test → publish. Published templates are never edited in place: a new version supersedes the old one, which
 only gets `status: "retired"` (still loaded so old records' review pages resolve, but excluded from
-auto-detect and new jobs). Publishing requires a passing collision test bound to a hash of the draft:
+auto-detect and new jobs). Deleting a published template (`DELETE /api/templates/{id}`) is a soft delete:
+`status: "deleted"` keeps the file for old records' review pages but excludes it from batches, `_other_event`, the
+collision test, `catalog()` and key-name learning; deleting a version that superseded another reactivates the
+predecessor, and `POST …/restore` reverses both. `?purge=true` removes it for good, only if it's already soft-deleted
+and no record uses it. `PUT …/name` renames the display name in place (logged in `name_history`); the id never
+changes. Publishing requires a passing collision test bound to a hash of the draft:
 the draft must accept its own samples, reject every other active template's samples, and no other
 template may accept the draft's samples. Sample corpora live in `data/tpl_samples/<id>/`, stored only
 after masking every `pii` field (`scrub()` keeps printed rule lines so the samples still align). Edit

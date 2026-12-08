@@ -235,5 +235,8 @@
    "max_new": 20,
    "pii": "never"
   }
- }
+ },
+ "status": "retired",
+ "retired_at": "2026-12-04T13:46:15",
+ "superseded_by": "2027_neitan_v1"
 }

@@ -39,6 +39,7 @@ DEFAULTS = dict(
     docai_language_hints='',                      # 逗號分隔，例 zh-Hant；空 = 不設（A/B 對照用）
     docai_passes=2,                               # 原圖＋CLAHE 各讀一次；兩讀不一致即送覆核（每讀 US$0.0015）
     docai_quality_scores=False,                   # 2026-10 實測：此處理器 v2.1.1 開啟會回 400 INVALID_ARGUMENT（指南建議開，但不支援）
+    docai_rpm=60,                                 # 每分鐘最多送幾次（全部批次共用）；Document AI 線上處理配額是每處理器類型每區域每分鐘計，超過回 429。0 = 不限
     google_timeout_s=60,
     ollama_base_url='http://127.0.0.1:11434',     # 模板編輯器「AI 建議欄位」的本機模型（app/fieldsuggest.py）
     ollama_model='gemma4:e4b',

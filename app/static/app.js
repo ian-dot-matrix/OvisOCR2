@@ -1,4 +1,4 @@
-/* 內壇樂捐表辨識 — 前端（無建置流程的單頁應用）。
+/* 法會捐款表辨識 — 前端（無建置流程的單頁應用）。
    原則：每一個辨識值旁邊都看得到原件裁切；需要人看的欄位一律標紅置頂；一鍵確認、鍵盤可走完整流程。 */
 'use strict';
 
@@ -207,7 +207,7 @@ function templateLabel(sel) {
 function liveEvents() {
   const ev = {};
   for (const t of state.templates) {
-    if (t.status === 'retired' || !t.event_key) continue;      // 已被取代的只留給舊紀錄的覆核頁
+    if (t.status === 'retired' || t.status === 'deleted' || !t.event_key) continue;      // 已被取代的只留給舊紀錄的覆核頁
     (ev[t.event_key] = ev[t.event_key] || { key: t.event_key, label: t.event_label, year: t.event.year, ts: [] }).ts.push(t);
   }
   return Object.values(ev).sort((a, b) => b.year - a.year || a.label.localeCompare(b.label, 'zh-Hant'));
@@ -215,7 +215,7 @@ function liveEvents() {
 function renderTemplateSelect() {
   const es = $('#evsel'), ts = $('#tplsel'); if (!es) return;
   const evs = liveEvents();
-  const untagged = state.templates.filter(t => t.status !== 'retired' && !t.event_key);
+  const untagged = state.templates.filter(t => t.status !== 'retired' && t.status !== 'deleted' && !t.event_key);
   if (state.rec.event && !evs.some(e => e.key === state.rec.event)) { state.rec.event = ''; state.rec.template = ''; }
   const opt = (v, label, cur, dis) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''} ${dis ? 'disabled' : ''}>${esc(label)}</option>`;
   es.innerHTML = opt('', '— 請選擇法會 —', state.rec.event) +
@@ -377,14 +377,21 @@ async function startJob() {
   xhr.onerror = () => { state.rec.uploading = false; up.hidden = true; toast('上傳失敗', 'err'); updateStart(); };
   xhr.send(fd);
 }
-let jobsExpanded = null;
+let jobsExpanded = null, jobsLoading = false, jobsAgain = false;
 async function loadJobs() {
+  // 每 1.5 秒輪詢：先在畫面外組好整份清單（含展開的明細），最後一次替換。
+  // 若先清空再 await 明細，頁面高度會瞬間縮短，瀏覽器就把捲動位置拉回頂端。
+  if (jobsLoading) { jobsAgain = true; return; }       // 進行中：結束後再跑一次（例如點了「明細」）
+  jobsLoading = true;
+  try { do { jobsAgain = false; await renderJobs(); } while (jobsAgain); } finally { jobsLoading = false; }
+}
+async function renderJobs() {
   try { state.jobs = await api.get('/api/jobs'); } catch (e) { return; }
   const wrap = $('#jobs'); if (!wrap) return;
   if (!state.jobs.length) { wrap.innerHTML = '<div class="muted small" style="padding:10px 0">尚無批次</div>'; return; }
   const running = state.jobs.find(j => j.status === 'running');
   if (running && jobsExpanded == null) jobsExpanded = running.id;
-  wrap.innerHTML = '';
+  const frag = document.createDocumentFragment();
   for (const j of state.jobs.slice(0, 12)) {
     const t = j.totals, p = j.progress; const pct = p.total ? Math.round(p.done / p.total * 100) : 0;
     const eb = ENGINE_BADGE[j.blind ? 'blind' : j.engine] || ['?', 'gray'];
@@ -395,14 +402,23 @@ async function loadJobs() {
       <div><div class="bar"><i class="${j.status === 'error' ? 'red' : ''}" style="width:${pct}%"></i></div><div class="stage">${j.status === 'running' ? '<span class="spin"></span>' : ''}${esc(stLabel)} · ${p.done}/${p.total}</div></div>
       <div class="small">${t.rejected ? `<span class="pill bad">拒收 ${t.rejected}</span> ` : ''}${t.other_event ? `<span class="pill warn" title="這些頁看起來是別場法會的表，請移到該場的批次">其中 ${t.other_event} 張屬別場法會</span> ` : ''}${t.errors ? `<span class="pill bad">錯誤 ${t.errors}</span> ` : ''}${t.needs_review ? `<span class="pill warn">待覆核 ${t.needs_review}</span> ` : ''}${t.confirmed ? `<span class="pill ok">已確認 ${t.confirmed}</span>` : ''}${p.done && !t.needs_review && !t.rejected && j.status === 'done' && !t.confirmed ? '<span class="pill ok">全部通過</span>' : ''}</div>
       <div class="row" style="gap:6px"><button class="btn sm" data-a="toggle">${jobsExpanded === j.id ? '收合' : '明細'}</button><a class="btn sm blue" href="#/review/${j.id}">覆核</a>
-        ${j.status === 'running' || j.status === 'queued' ? '<button class="btn sm danger" data-a="cancel">取消</button>' : `<button class="btn sm" data-a="rerun" title="用同一批（遮蔽後）影像跑另一個引擎，做同批盲測">重跑</button><button class="btn sm danger" data-a="del">刪除</button>`}</div></div>`);
+        ${j.status === 'running' || j.status === 'queued' ? '<button class="btn sm danger" data-a="cancel">取消</button>' : `${t.errors ? `<button class="btn sm" data-a="retry" title="把錯誤的頁（例如配額用盡 429、逾時）在這個批次裡重新辨識">重試錯誤 ${t.errors}</button>` : ''}<button class="btn sm" data-a="rerun" title="用同一批（遮蔽後）影像跑另一個引擎，做同批盲測">重跑</button><button class="btn sm danger" data-a="del">刪除</button>`}</div></div>`);
     el.querySelector('[data-a=toggle]').onclick = () => { jobsExpanded = jobsExpanded === j.id ? null : j.id; loadJobs(); };
     const c = el.querySelector('[data-a=cancel]'); if (c) c.onclick = async () => { await api.post(`/api/jobs/${j.id}/cancel`); toast('已要求取消，將在目前這張完成後停止'); };
     const d = el.querySelector('[data-a=del]'); if (d) d.onclick = async () => { if (!confirm(`刪除批次「${j.name}」及其所有影像與結果？`)) return; await api.del(`/api/jobs/${j.id}`); toast('已刪除'); loadJobs(); refreshStatus(); };
     const r = el.querySelector('[data-a=rerun]'); if (r) r.onclick = () => rerunDialog(j);
-    wrap.appendChild(el);
-    if (jobsExpanded === j.id) wrap.appendChild(await jobDetail(j));
+    const rt = el.querySelector('[data-a=retry]'); if (rt) rt.onclick = async () => {
+      rt.disabled = true;
+      try {
+        const res = await api.post(`/api/jobs/${j.id}/retry`);
+        toast(`已重新排入 ${res.retried} 頁` + (res.missing.length ? `；${res.missing.length} 頁在存檔前就出錯、沒有影像，需重新上傳` : ''), 'ok');
+        jobsExpanded = j.id; loadJobs();
+      } catch (e) { toast(e.message, 'err'); rt.disabled = false; }
+    };
+    frag.appendChild(el);
+    if (jobsExpanded === j.id) frag.appendChild(await jobDetail(j));
   }
+  wrap.replaceChildren(frag);
 }
 async function jobDetail(j) {
   let d; try { d = await api.get(`/api/jobs/${j.id}`); } catch (e) { return h('<div></div>'); }
@@ -464,14 +480,15 @@ function renderRecList() {
   const counts = { all: j.records_detail.length, review: j.records_detail.filter(r => r.status === 'OK' && r.needs_review && !r.confirmed).length, confirmed: j.records_detail.filter(r => r.confirmed).length, rejected: j.records_detail.filter(r => r.status === 'REJECTED' || r.status === 'ERROR').length };
   $('#rv-chips').innerHTML = [['all', '全部'], ['review', '待覆核'], ['confirmed', '已確認'], ['rejected', '拒收']].map(([k, l]) => `<span class="chip ${f === k ? 'sel' : ''}" data-k="${k}">${l} ${counts[k]}</span>`).join('');
   $$('#rv-chips .chip').forEach(c => c.onclick = () => { state.rv.filter = c.dataset.k; renderRecList(); });
-  const list = $('#rv-list'); list.innerHTML = '';
+  const list = $('#rv-list'); const frag = document.createDocumentFragment();   // 輪詢重繪時一次替換，不讓清單捲回頂端
   const rows = j.records_detail.filter(r => f === 'all' || (f === 'review' && r.status === 'OK' && r.needs_review && !r.confirmed) || (f === 'confirmed' && r.confirmed) || (f === 'rejected' && (r.status === 'REJECTED' || r.status === 'ERROR')));
   for (const r of rows) {
     const ico = r.status === 'OK' ? (r.confirmed ? '✅' : r.needs_review ? '🔶' : '🟢') : r.status === 'REJECTED' ? '⛔' : r.status === 'ERROR' ? '❌' : r.status === 'running' ? '⏳' : '·';
     const el = h(`<div class="rec ${r.rec_id === state.rv.rid ? 'sel' : ''}"><span class="ico">${ico}</span><div class="grow" style="min-width:0"><div class="fn" title="${esc(r.file)}">${esc(r.file)}</div><div class="sm">${r.status === 'OK' ? `${r.date || '—'} · ${fmtMoney(r.amount)}${r.name1 ? ' · ' + esc(r.name1) : ''}` : esc(r.reason || ST[r.status]?.[0] || r.status)}</div></div></div>`);
     el.onclick = () => { state.rv.rid = r.rec_id; nav(`#/review/${state.rv.jid}/${r.rec_id}`); };
-    list.appendChild(el);
+    frag.appendChild(el);
   }
+  list.replaceChildren(frag);
   if (!rows.length) list.innerHTML = '<div class="muted small" style="padding:14px">沒有符合的紀錄</div>';
 }
 async function loadRecord() {
@@ -797,6 +814,8 @@ async function viewSettings() {
       <label for="docai_passes">預設讀取次數</label><input type="number" id="docai_passes" min="1" max="2" value="${s.docai_passes}">
       <div class="desc">2 讀＝原圖與對比強化各讀一次，不一致即送覆核；每讀 US$0.0015。</div>
       <label for="docai_language_hints">語言提示</label><input type="text" id="docai_language_hints" value="${esc(s.docai_language_hints)}" placeholder="空白＝不設，例 zh-Hant">
+      <label for="docai_rpm">每分鐘請求上限</label><input type="number" id="docai_rpm" min="0" max="6000" value="${s.docai_rpm}">
+      <div class="desc">所有批次共用。Document AI 線上處理配額以「每處理器類型、每區域、每分鐘」計，超過會回 429；請設在 Google Cloud 主控台「配額」頁顯示的上限以下。每張頁數 × 讀取次數都算一次。0＝不限。</div>
       <label for="google_timeout_s">逾時（秒）</label><input type="number" id="google_timeout_s" min="10" max="300" value="${s.google_timeout_s}">
       <div class="desc">處理器版本與配額專案固定於程式設定（<code>app/config.py</code>），不在此修改：版本變動會讓評測結果無法比較。</div>
     </div></div>` : ''}
@@ -821,7 +840,7 @@ async function viewSettings() {
   $$('.toggle[data-s]').forEach(t => t.onclick = () => t.classList.toggle('on'));
   $('#save-settings').onclick = async () => {
     const patch = {};
-    for (const id of ['cloud_model', 'cloud_reasoning_effort', 'cloud_service_tier', 'cloud_passes', 'cloud_concurrency', 'cloud_timeout_s', 'privacy_level', 'usd_twd', 'annual_volume', 'retention_days', 'docai_passes', 'docai_language_hints', 'google_timeout_s']) { const el = $('#' + id); if (el) patch[id] = el.value; }
+    for (const id of ['cloud_model', 'cloud_reasoning_effort', 'cloud_service_tier', 'cloud_passes', 'cloud_concurrency', 'cloud_timeout_s', 'privacy_level', 'usd_twd', 'annual_volume', 'retention_days', 'docai_passes', 'docai_language_hints', 'docai_rpm', 'google_timeout_s']) { const el = $('#' + id); if (el) patch[id] = el.value; }
     patch.cloud_zdr = $('.toggle[data-s=cloud_zdr]').classList.contains('on');
     patch.cloud_data_collection = $('.toggle[data-s=cloud_data_collection]').classList.contains('on') ? 'deny' : 'allow';
     try { await api.put('/api/settings', patch); toast('已儲存', 'ok'); await refreshStatus(); } catch (e) { toast(e.message, 'err'); }

@@ -20,7 +20,7 @@ from .engines.google_engine import DocAIEngine, GoogleError
 VERSION = '0.9.0-dev'
 STATIC = Path(__file__).parent / 'static'
 
-app = FastAPI(title='內壇樂捐表辨識', version=VERSION, docs_url=None, redoc_url=None)
+app = FastAPI(title='法會捐款表辨識', version=VERSION, docs_url=None, redoc_url=None)
 
 @app.middleware('http')
 async def no_cache(request: Request, call_next):
@@ -273,6 +273,35 @@ def rerun_job(jid: str, body: dict = Body(...)):
     STORE.save_job(job); RUNNER.submit(job)
     return job
 
+@app.post('/api/jobs/{jid}/retry')
+def retry_errors(jid: str):
+    """把同一批次裡「錯誤」的頁（例如雲端 429 配額用盡、逾時）放回佇列，在原批次原紀錄上重跑。
+       用的是已存檔的遮蔽版影像（原檔早已刪除）；錯誤發生在存檔之前的頁沒有影像可重跑，只能重新上傳。
+       拒收（對不上模板）的頁不重試：影像沒有留存，而且重跑結果也不會不同。"""
+    job = STORE.get_job(jid)
+    if not job: raise HTTPException(404)
+    if jid in RUNNER.current.values() or RUNNER.queue_position(jid):
+        raise HTTPException(409, '批次執行中或排隊中，請等它結束再重試')
+    _check_engine(job['engine'])
+    staged = STORE.job_dir(jid) / 'staged'; staged.mkdir(parents=True, exist_ok=True)
+    n, missing = 0, []
+    for r in STORE.list_recs(jid):
+        if r.get('status') != 'ERROR': continue
+        img = STORE.rec_dir(jid, r['rec_id']) / 'image.png'
+        if not img.exists(): missing.append(r['file']); continue
+        rid = r['rec_id']
+        shutil.copy(img, STORE.staged_path(jid, rid, 'png'))
+        STORE.save_rec(dict(job_id=jid, rec_id=rid, file=r['file'], staged=f'{rid}.png', status='queued',
+                            created_at=r.get('created_at') or now_iso(), retries=int(r.get('retries') or 0) + 1,
+                            last_error=r.get('reason')))
+        n += 1
+    if not n:
+        if not staged.exists() or not any(staged.iterdir()): shutil.rmtree(staged, ignore_errors=True)
+        raise HTTPException(400, '沒有可重試的錯誤頁' + (f'（{len(missing)} 頁在存檔前就出錯，沒有影像，請重新上傳：{"、".join(missing[:5])}）' if missing else ''))
+    job.update(status='queued', retried_at=now_iso()); job.pop('finished_at', None); job.pop('error', None)
+    STORE.recount(job); STORE.save_job(job); RUNNER.submit(job)
+    return dict(ok=True, retried=n, missing=missing)
+
 @app.get('/api/jobs')
 def list_jobs():
     out = []
@@ -494,6 +523,33 @@ def tpl_set_event(tid: str, request: Request, body: dict = Body(...)):
     _reload_templates()
     return dict(event=ev, event_key=formtpl.event_key(ev), event_label=formtpl.event_label(ev))
 
+def _no_running(what):
+    if any(RUNNER.current.values()): raise HTTPException(409, f'有批次執行中，請等它結束再{what}（避免同一批次前後用到不同模板集）')
+
+@app.put('/api/templates/{tid}/name')
+def tpl_rename(tid: str, request: Request, body: dict = Body(...)):
+    _admin(request); _tpl(tid)
+    name = _draft_call(tpledit.rename_template, tid, body.get('name'), TPLS)
+    _reload_templates()
+    return dict(name=name)
+
+@app.delete('/api/templates/{tid}')
+def tpl_delete(tid: str, request: Request, purge: bool = False):
+    """預設軟刪除（可復原）；purge=true 永久刪除已軟刪除、且沒有紀錄用過的模板。"""
+    _admin(request); _tpl(tid); _no_running('刪除模板')
+    if purge:
+        used = [j['id'] for j in STORE.list_jobs() if any(r.get('template_id') == tid for r in STORE.list_recs(j['id']))]
+        _draft_call(tpledit.purge_template, tid, TPLS, used)
+        _reload_templates(); return dict(ok=True, purged=True)
+    restored = _draft_call(tpledit.delete_template, tid, TPLS)
+    _reload_templates(); return dict(ok=True, reactivated=restored)
+
+@app.post('/api/templates/{tid}/restore')
+def tpl_restore(tid: str, request: Request):
+    _admin(request); _tpl(tid); _no_running('復原模板')
+    retired = _draft_call(tpledit.restore_template, tid, TPLS)
+    _reload_templates(); return dict(ok=True, retired=retired)
+
 @app.get('/api/templates/{tid}/samples')
 def tpl_samples(tid: str):
     _tpl(tid); return dict(samples=tpledit.template_samples(tid))
@@ -610,7 +666,7 @@ def drafts_test(did: str, request: Request):
 @app.post('/api/tpl-drafts/{did}/publish')
 def drafts_publish(did: str, request: Request, body: dict = Body(...)):
     _admin(request)
-    if any(RUNNER.current.values()): raise HTTPException(409, '有批次執行中，請等它結束再發佈（避免同一批次前後用到不同模板集）')
+    _no_running('發佈')
     res = _draft_call(tpledit.publish, did, (body.get('id') or '').strip(), TPLS)
     _reload_templates()
     return res
@@ -631,7 +687,7 @@ app.mount('/static', StaticFiles(directory=str(STATIC)), name='static')
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description='內壇樂捐表辨識 — 地端 / 雲端 雙版本應用程式')
+    ap = argparse.ArgumentParser(description='法會捐款表辨識 — 地端 / 雲端 雙版本應用程式')
     ap.add_argument('--engine', choices=PROFILES, default=os.environ.get('OCR_ENGINE', 'both'),
                     help='local=地端版（OvisOCR2）；cloud=雲端版（OpenRouter Gemini）；both=評測版')
     ap.add_argument('--port', type=int, default=int(os.environ.get('PORT', 8765)))
@@ -641,6 +697,6 @@ def main(argv=None):
     init(a.engine)
     import uvicorn
     url = f'http://{a.host}:{a.port}'
-    print(f'內壇樂捐表辨識 {VERSION}  版本={a.engine}  資料夾={DATA}\n→ {url}')
+    print(f'法會捐款表辨識 {VERSION}  版本={a.engine}  資料夾={DATA}\n→ {url}')
     if a.open: threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     uvicorn.run(app, host=a.host, port=a.port, log_level='warning')

@@ -86,6 +86,7 @@ def _pairs(templates, extra_rois=None):
        拿它學會教出 梁皇→yk。"""
     out, known = [], set()
     for t in templates:
+        if getattr(t, 'deleted', False): continue          # 刪除的模板可能是建錯的：不學它的命名
         for k, r in t.rois.items(): out.append((k, r.get('label') or '', r.get('type'))); known.add(k)
     for k, r in (extra_rois or {}).items():
         if k not in known and not re.match(r'^field_\d+$', k): out.append((k, r.get('label') or '', r.get('type')))
@@ -130,6 +131,7 @@ def _index(templates):
     """key → {labels: {正規化標籤: 原標籤}, types: set}（只算已登錄模板，草稿自己的 key 不算「既有」）。"""
     idx = {}
     for t in templates:
+        if getattr(t, 'deleted', False): continue
         for k, r in t.rois.items():
             e = idx.setdefault(k, dict(labels={}, types=set(), pii=r.get('pii')))
             if r.get('label'): e['labels'].setdefault(norm(r['label']), r['label'])

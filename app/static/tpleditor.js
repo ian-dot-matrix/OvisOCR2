@@ -24,9 +24,16 @@ async function viewTplList() {
   const tpls = state.templates;
   const evTypes = [...new Set(tpls.map(t => t.event?.type).filter(Boolean).concat(TE_EVENT_TYPES))];
   const evSessions = [...new Set(tpls.map(t => t.event?.session).filter(Boolean))];
-  const live = tpls.filter(t => t.status !== 'retired'), old = tpls.filter(t => t.status === 'retired');
-  const tplRow = t => `<tr data-t="${esc(t.id)}" class="${t.status === 'retired' ? 'muted' : ''}">
+  const live = tpls.filter(t => t.status === 'active'), old = tpls.filter(t => t.status === 'retired'), gone = tpls.filter(t => t.status === 'deleted');
+  const tplRow = t => t.status === 'deleted' ? `<tr data-t="${esc(t.id)}" class="muted">
       <td><b class="mono">${esc(t.id)}</b><div class="tiny">${esc(t.name)}</div></td>
+      <td>${esc(t.version)}</td><td class="small">${esc(t.event_label || '—')}</td>
+      <td><span class="pill muted">已刪除</span><div class="tiny">${fmtTime(t.deleted_at)}</div></td><td></td>
+      <td><button class="btn sm" data-act="samples">樣本 ${t.samples}</button></td>
+      <td class="right nowrap"><button class="btn sm" data-act="restore" title="回到刪除前的狀態">復原</button>
+        <button class="btn sm danger" data-act="purge" title="連同參考影像、樣本一起刪除；有紀錄用過的模板不能永久刪除">永久刪除</button></td></tr>
+      <tr class="te-samples-row" data-for="${esc(t.id)}" hidden><td colspan="7"></td></tr>` : `<tr data-t="${esc(t.id)}" class="${t.status === 'retired' ? 'muted' : ''}">
+      <td class="te-name"><b class="mono">${esc(t.id)}</b><div class="tiny">${esc(t.name)} <button class="btn sm ghost" data-act="rename" title="修改顯示名稱（id 不變：舊紀錄靠 id 找模板）">✎</button></div></td>
       <td>${esc(t.version)}</td>
       <td class="te-ev">${t.event_key ? esc(t.event_label) : (t.status === 'retired' ? '<span class="tiny">—</span>' : '<span class="pill warn" title="批次選不到沒標法會的模板">未標</span>')}
         ${t.status === 'retired' ? '' : `<button class="btn sm ghost" data-act="event" title="修改法會標記：只影響哪個批次選得到它，不影響對位">✎</button>`}</td>
@@ -34,7 +41,8 @@ async function viewTplList() {
       <td>${t.identity?.length ? `<span class="pill ok">${t.identity.length} 區</span>` : '<span class="pill warn" title="沒有識別區：格線相同的別場法會表可能被誤收">無</span>'}</td>
       <td><button class="btn sm" data-act="samples">樣本 ${t.samples}</button></td>
       <td class="right nowrap">${t.status === 'retired' ? '' : `<button class="btn sm" data-act="supersede" title="建立此模板的新版（例：補上識別區）；發佈後舊版停用">建立新版</button>`}
-        <button class="btn sm" data-act="copy" title="以此模板為起點建立新法會／新年度的模板">複製為新表</button></td></tr>
+        <button class="btn sm" data-act="copy" title="以此模板為起點建立新法會／新年度的模板">複製為新表</button>
+        <button class="btn sm danger" data-act="delete" title="停止使用並排除於互撞測試；檔案保留給舊紀錄，可復原">刪除</button></td></tr>
       <tr class="te-samples-row" data-for="${esc(t.id)}" hidden><td colspan="7"></td></tr>`;
   v.innerHTML = `<h1>表單模板</h1>
   <div class="sub">一年 20 多場法會的表單格線幾乎相同，只靠格線會互相誤收。新表單一律：上傳樣本 → 複製最像的既有模板 → 調整欄位框與錨定列線 → 框選表頭<b>識別區</b> → 通過<b>互撞測試</b> → 發佈。已發佈的模板不再修改，要改就建立新版。</div>
@@ -43,7 +51,7 @@ async function viewTplList() {
       <div class="settings-grid">
         <label>樣本頁</label><div><input type="file" id="nd-file" accept=".png,.jpg,.jpeg,.tif,.tiff,.pdf,.heic,.webp"><div class="tiny">最好用<b>空白表</b>。有填寫的話，起始模板的個資欄位會先遮蔽才存。</div></div>
         <label for="nd-page">PDF 第幾頁</label><input type="number" id="nd-page" min="1" value="1" style="width:100px">
-        <label for="nd-base">起始模板</label><select id="nd-base"><option value="">（空白開始：需自行框所有欄位）</option>${tpls.map(t => `<option value="${esc(t.id)}">${esc(t.id)} — ${esc(t.name)}${t.status === 'retired' ? '（已停用）' : ''}</option>`).join('')}</select>
+        <label for="nd-base">起始模板</label><select id="nd-base"><option value="">（空白開始：需自行框所有欄位）</option>${tpls.filter(t => t.status !== 'deleted').map(t => `<option value="${esc(t.id)}">${esc(t.id)} — ${esc(t.name)}${t.status === 'retired' ? '（已停用）' : ''}</option>`).join('')}</select>
         <label>用途</label><div><label class="opt"><input type="radio" name="nd-mode" value="copy" checked> 新法會／新年度的表（複製後重新框識別區）</label>
           <label class="opt"><input type="radio" name="nd-mode" value="supersede"> 起始模板的新版（發佈後舊版停用）</label></div>
         <label for="nd-name">表單名稱</label><input type="text" id="nd-name" placeholder="例：靈鷲山-梁皇寶懺暨瑜伽燄口法會認捐表(2025水陸第三場先修法會)">
@@ -61,7 +69,9 @@ async function viewTplList() {
   <div class="card"><h2>已登錄模板</h2>
     <div class="tiny" style="margin-bottom:8px">樣本是互撞測試的依據：每個模板都要有幾張<b>實際填寫過</b>的表（含影印本、手機翻拍），否則測不出它會不會誤收別張表。樣本只存遮蔽個資後的版本。</div>
     <table><tr><th>模板</th><th>版本</th><th>法會</th><th>狀態</th><th>識別區</th><th>樣本</th><th></th></tr>${live.map(tplRow).join('')}
-    ${old.length ? `<tr><td colspan="7" class="tiny" style="background:#fafbfc">已停用（保留給舊紀錄的覆核頁）</td></tr>${old.map(tplRow).join('')}` : ''}</table></div>`;
+    ${old.length ? `<tr><td colspan="7" class="tiny" style="background:#fafbfc">已停用（保留給舊紀錄的覆核頁）</td></tr>${old.map(tplRow).join('')}` : ''}
+    ${gone.length ? `<tr><td colspan="7" class="tiny" style="background:#fafbfc"><a href="javascript:void 0" id="te-show-del">${TE_SHOW_DELETED ? '▾' : '▸'} 已刪除 ${gone.length} 個</a>（不參與批次與互撞測試；保留給舊紀錄的覆核頁）</td></tr>${TE_SHOW_DELETED ? gone.map(tplRow).join('') : ''}` : ''}</table></div>`;
+  if ($('#te-show-del')) $('#te-show-del').onclick = () => { TE_SHOW_DELETED = !TE_SHOW_DELETED; viewTplList(); };
 
   $('#nd-base').onchange = e => {
     const t = tpls.find(x => x.id === e.target.value); if (!t) return;
@@ -86,6 +96,8 @@ async function viewTplList() {
     const tid = b.closest('tr').dataset.t, act = b.dataset.act;
     if (act === 'samples') return toggleTplSamples(tid);
     if (act === 'event') return editTplEvent(b.closest('td'), tpls.find(x => x.id === tid));
+    if (act === 'rename') return editTplName(b.closest('td'), tpls.find(x => x.id === tid));
+    if (act === 'delete' || act === 'restore' || act === 'purge') return tplLifecycle(act, tpls.find(x => x.id === tid));
     $('#nd-base').value = tid; $$('input[name=nd-mode]').forEach(r => r.checked = r.value === act);
     const t = tpls.find(x => x.id === tid);
     if (act === 'supersede') { $('#nd-name').value = t.name; $('#nd-ev-type').value = t.event?.type || ''; $('#nd-ev-year').value = t.event?.year || ''; $('#nd-ev-session').value = t.event?.session || ''; }
@@ -94,7 +106,42 @@ async function viewTplList() {
   });
 }
 
-// 已發佈模板唯一可原地改的是法會標記（server: tpledit.set_template_event）
+let TE_SHOW_DELETED = false;
+
+// 刪除（軟刪除，可復原）／復原／永久刪除（server: tpledit.delete_template / restore_template / purge_template）
+async function tplLifecycle(act, t) {
+  const msg = {
+    delete: `刪除模板 ${t.id}？\n\n・新批次選不到它，也不再參與自動判斷與互撞測試\n・檔案與樣本保留，舊紀錄的覆核頁照常可用，之後可復原` +
+            (t.supersedes && t.status === 'active' ? `\n・它取代的舊版 ${t.supersedes} 會恢復使用中` : ''),
+    restore: `復原模板 ${t.id}？` + (t.supersedes ? `\n（若它曾取代 ${t.supersedes}，該舊版會再次停用）` : ''),
+    purge: `永久刪除 ${t.id}？模板檔、參考影像、樣本都會刪掉，無法復原。\n（有紀錄用過的模板不能永久刪除）`,
+  }[act];
+  if (!confirm(msg)) return;
+  try {
+    const r = act === 'restore' ? await api.post(`/api/templates/${t.id}/restore`, {})
+            : await api.del(`/api/templates/${t.id}${act === 'purge' ? '?purge=true' : ''}`);
+    toast({ delete: `已刪除 ${t.id}${r.reactivated ? `，${r.reactivated} 恢復使用中` : ''}`,
+            restore: `已復原 ${t.id}${r.retired ? `，${r.retired} 已停用` : ''}`, purge: `已永久刪除 ${t.id}` }[act], 'ok');
+    await refreshStatus(); viewTplList();
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+function editTplName(td, t) {
+  td.innerHTML = `<b class="mono">${esc(t.id)}</b><div class="row" style="gap:4px;margin-top:4px">
+    <input type="text" class="en-n" value="${esc(t.name)}" style="width:320px">
+    <button class="btn sm primary en-ok">存</button><button class="btn sm en-no">取消</button></div>
+    <div class="tiny">只改顯示名稱；模板 id 不變（舊紀錄、版本鏈、樣本庫都靠 id 找它）。</div>`;
+  const save = async () => {
+    try { await api.put(`/api/templates/${t.id}/name`, { name: $('.en-n', td).value }); toast(`已改名：${t.id}`, 'ok'); await refreshStatus(); viewTplList(); }
+    catch (e) { toast(e.message, 'err'); }
+  };
+  $('.en-no', td).onclick = () => viewTplList();
+  $('.en-ok', td).onclick = save;
+  $('.en-n', td).onkeydown = e => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') viewTplList(); };
+  $('.en-n', td).select();
+}
+
+// 已發佈模板可原地改的只有法會標記與顯示名稱（server: tpledit.set_template_event / rename_template）
 function editTplEvent(td, t) {
   const ev = t.event || {};
   td.innerHTML = `<div class="row" style="gap:4px;flex-wrap:wrap">
@@ -120,6 +167,8 @@ async function toggleTplSamples(tid) {
   const render = async () => {
     const { samples } = await api.get(`/api/templates/${tid}/samples`);
     const url = n => `/api/templates/${tid}/samples/${n}`;
+    const btn = $(`tr[data-t="${CSS.escape(tid)}"] [data-act=samples]`); if (btn) btn.textContent = '樣本 ' + samples.length;
+    const st = state.templates.find(t => t.id === tid); if (st) st.samples = samples.length;
     cell.innerHTML = `<div class="te-thumbs">${samples.map(n => `<div class="te-thumb"><img src="${url(n)}" loading="lazy" data-n="${esc(n)}"><button class="x" data-rm="${esc(n)}" title="刪除樣本">×</button></div>`).join('') || '<span class="muted small">尚無樣本</span>'}</div>
       <div class="row center" style="margin-top:8px;gap:8px"><input type="file" multiple accept=".png,.jpg,.jpeg,.tif,.tiff,.pdf,.heic,.webp" class="te-up"><button class="btn sm blue te-upb">加入樣本</button><span class="tiny te-upmsg">每頁會先用此模板對位，對得上才遮蔽後存檔。</span></div>`;
     $$('img', cell).forEach(i => i.onclick = () => lightbox(i.src, `${tid} / ${i.dataset.n}`));
@@ -132,8 +181,6 @@ async function toggleTplSamples(tid) {
         const r = await api.form(`/api/templates/${tid}/samples`, fd); const ok = r.results.filter(x => x.ok).length;
         toast(`加入 ${ok}／${r.results.length} 頁`, ok ? 'ok' : 'err'); await render();
         const bad = r.results.filter(x => !x.ok); if (bad.length) $('.te-upmsg', cell).innerHTML = bad.map(x => `<div>✗ ${esc(x.page)}：${esc(x.error)}</div>`).join('');
-        state.templates = await api.get('/api/templates');
-        const btn = $(`tr[data-t="${CSS.escape(tid)}"] [data-act=samples]`); if (btn) btn.textContent = '樣本 ' + (state.templates.find(t => t.id === tid)?.samples ?? '');
       } catch (e) { toast(e.message, 'err'); $('.te-upmsg', cell).textContent = ''; }
     };
   };

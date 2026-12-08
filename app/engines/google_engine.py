@@ -38,10 +38,36 @@ def _error_msg(api, r):
         return f'{api} 回應 {r.status_code}'
 
 
-def _post(api, url, headers, body, timeout):
-    """同步 POST，429/5xx 重試兩次。回傳解析後的 JSON 與延遲秒數。"""
+class RateLimiter:
+    """每分鐘最多 rpm 次請求（滑動 60 秒窗），跨執行緒共用。Document AI 的線上處理配額是
+       「每處理器類型、每區域、每分鐘」計算，同時處理多張 × 每張多讀很容易一次打滿。"""
+    def __init__(self):
+        self._lock = threading.Lock(); self._sent = []
+
+    def wait(self, rpm):
+        if not rpm or rpm <= 0: return
+        while True:
+            with self._lock:
+                now = time.time()
+                self._sent = [t for t in self._sent if now - t < 60]
+                if len(self._sent) < rpm:
+                    self._sent.append(now); return
+                delay = 60 - (now - self._sent[0]) + 0.05
+            time.sleep(delay)
+
+
+def _retry_after(r):
+    try: return max(1.0, min(60.0, float(r.headers.get('Retry-After'))))
+    except (TypeError, ValueError): return None
+
+
+def _post(api, url, headers, body, timeout, limiter=None, rpm=0):
+    """同步 POST。5xx 重試兩次；429（配額用盡）退避 10/20/40 秒再試，合計約 70 秒，足以跨過一個配額分鐘。
+       仍失敗就記為錯誤，之後可在批次上按「重試錯誤」。回傳解析後的 JSON 與延遲秒數。"""
     last = None
-    for attempt in range(3):
+    for attempt in range(4):
+        if attempt == 3 and getattr(last, 'kind', None) != 'quota': break   # 第 4 次只留給 429
+        if limiter: limiter.wait(rpm)
         t0 = time.time()
         try:
             with httpx.Client(timeout=httpx.Timeout(timeout, connect=15)) as c:
@@ -54,8 +80,14 @@ def _post(api, url, headers, body, timeout):
             return r.json(), round(time.time() - t0, 2)
         msg = _error_msg(api, r)
         if r.status_code in (401, 403): raise GoogleError(msg, 'auth')
-        if r.status_code in (429, 500, 502, 503, 504):
-            last = GoogleError(msg, 'retry'); time.sleep(2 + attempt * 2); continue
+        if r.status_code == 429:
+            last = GoogleError(msg, 'quota')
+            if attempt < 3: time.sleep(_retry_after(r) or 10 * 2 ** attempt)
+            continue
+        if r.status_code in (500, 502, 503, 504):
+            last = GoogleError(msg, 'retry')
+            if attempt < 2: time.sleep(2 + attempt * 2)
+            continue
         raise GoogleError(msg, 'http')
     raise last
 
@@ -223,6 +255,7 @@ class DocAIEngine(_GoogleOCR):
     def __init__(self, settings):
         super().__init__(settings)
         self._creds = None; self._lock = threading.Lock(); self._miss_at = 0.0
+        self._limiter = RateLimiter()
 
     NEG_TTL_S = 30   # 找不到憑證時，30 秒內不再重找（/api/status 每次輪詢都會問；非 GCP 主機上探測 metadata 伺服器可能卡數秒）
 
@@ -276,7 +309,8 @@ class DocAIEngine(_GoogleOCR):
         if hints: ocr['hints'] = {'languageHints': hints}
         body = {'rawDocument': {'mimeType': mime, 'content': b64}, 'processOptions': {'ocrConfig': ocr}}
         j, latency = _post('Document AI', f'{self.s.get("docai_base_url")}/{self.s.get("docai_processor")}:process',
-                           self._auth_headers(), body, self.s.get('google_timeout_s'))
+                           self._auth_headers(), body, self.s.get('google_timeout_s'),
+                           limiter=self._limiter, rpm=int(self.s.get('docai_rpm') or 0))
         del body
         doc = j.get('document') or {}
         text = doc.get('text') or ''

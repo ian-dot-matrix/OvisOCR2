@@ -139,7 +139,7 @@ class Runner:
 
         ta = time.time()
         ids = job.get('template_ids') or []           # 空 = 法會必選之前建立的舊批次：全部現行模板逐一嘗試
-        cands = [t for t in self.templates if t.id in ids] if ids else [t for t in self.templates if t.active]
+        cands = [t for t in self.templates if t.id in ids and not t.deleted] if ids else [t for t in self.templates if t.active]
         if not cands: raise AlignError(f'批次指定的模板已不存在：{"、".join(ids)}')
         try:
             tpl, mapper, diag, img = imaging.align_any(img, cands)
@@ -158,6 +158,7 @@ class Runner:
         # 1) 身分證字號：任何引擎都先遮蔽，存檔的就是遮蔽版；原檔隨後刪除
         never = tpl.never_keys
         stored, boxes = imaging.mask_regions(img, mapper, tpl, never)
+        stored = imaging.keep_rules(stored, img)      # 保留表格線，存檔影像才能再對位（重試錯誤／重跑）
         cv2.imwrite(str(rdir / 'image.png'), stored)
         rec['image'] = 'image.png'
         rec['privacy'] = dict(level=privacy, never_read=never, masked_boxes=boxes, sent_to_cloud=False)

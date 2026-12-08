@@ -1,0 +1,247 @@
+{
+ "name": "靈鷲山水陸空大法會-內壇樂捐表(續報單)",
+ "version": "v2",
+ "note": "僅適用「續報單」版面（表頭含 2027年續報單／原樂捐表編號）。範圍同 neitan_v1，不含捐款方式／信用卡捐贈授權書。座標系: u=(x-表左)/表寬, v=(y-內壇列上緣)/(自由樂捐總額列下緣-內壇列上緣)",
+ "event": {
+  "year": 2027,
+  "type": "水陸空大法會 內壇樂捐表"
+ },
+ "status": "active",
+ "supersedes": "neitan_renew_v1",
+ "created_at": "2026-12-04T13:46:15",
+ "anchor": {
+  "aspect": 0.189404,
+  "row_v": [
+   0.0,
+   0.496503,
+   0.748252,
+   1.0,
+   1.27972
+  ]
+ },
+ "identity": [
+  {
+   "u1": 0.365488,
+   "v1": -0.499396,
+   "u2": 0.631047,
+   "v2": -0.202131,
+   "text": "內壇樂捐表",
+   "ppu": 600.0,
+   "patch": "iVBORw0KGgoAAAANSUhEUgAAAKAAAAAhCAAAAAB7SP+MAAAM/UlEQVRYCS3BCXtT54GG4ef9jo6szZZled9ZTUKa0iZk2mTaufrn55ppE5IQMF4AYzDeLS+ydp3vHTmd+1YbYTBgyRHJRmBAwtyxJYKc2QSMESMSRiA5WiKCgBDkCBY2I0aSwRYogCNCskEIC4ONMKARMDaS2pINBixsCcwdg2RA2IwEOdogYQsTJBsJZBthRkwIwTZGGLCRGDFgBWEDkvmd0XCQ5ogWFkjijo1QR9jGEoaIYlQIGIyQQYANBBzBvY7TQoohBDAIYWMGt1l5TKBENrYkG4zAMiMyQZg7woBtcXFSqhcSCUtGIIEZUQdsLISxibdXSb1kIEoCC7Bj5pDIQGx+Pk+WF/NZDImQGVEcKii2PpzVlqr5LEtyAiPAIusOkrE02NyxFLhjMJaNvP/KK8u1BCzxO4EFUhuMkQw2DE/fxccLMhgFMDL24PImVCqFRHb74/btvY20mVXGcwoG2a1GqBZDZ/v12Jfrxauz/GwlGMzvOgfH6dxcwcZx0O9n+YlCsLCNGQni8MfjuS/ncZqX+J0wktEtyCAwBvvqzfnDh2NGgLAlbAYft9tTa4vpoO/h0burqZn+xXB+o56TJTw42Ilrq+XW692Zp3PZu63C10s5wGDsm81tP9hIrmLOWafTa+eXlsYDso1sQojDwxcHU/dKrWRxPkUGgSwRURMQMr+LDoN32/WvJiEOnSZEAmDHw58/lb+41z+6iKHZiMXQ72QL36ylGEHz1cvkq4fJ0fb12oOp7sut6efLeUD4zvXrzezxl+3X7YlyLrp32l14slQQGMt40Gq2jvZa5Qm3xr+6XzC/E0jYagISNndscfxy8OVM5k7DtclikECOav72W/L1SmPnKJbTLM33+4P88pO5HBj5+F8f555Uj3avc2PVxfz7q+X56nRFlnzn9s0rP/2i8+Jodn08p7O3rcWNuUKCzZ14uXfUabdcrBTS6fXpxCAZhMCoxb/ZGrR7udTDm52zhYnbYf8iqy2tTqWAbHU2XyTP5hufryinFt3L68rG41oOA+3d12FuLDs6rs5enxbLvcrE9djT9bwRJtLdeemN+8nuztTjwrB/eFD+YqUUEjkCFtf7h4PBTb88Xqov1nMGSVjBBqSuuWOb1oejXCnrxWYjP9HP8p3rwfTXD0sYjFqbPyd/mG0cNdPxZDBIk4sDP/pmLhFoePjiZC65SN2eXmru3uYKk9nN9B/vjRnhQSfr7L1jamb+ejOrxX6/qbWns0EhEMGWssbnm3ajnUuY/mIpjSAhh+AMIfUwI464+fpVr1ZKijrqrc2m+eudw9q3GwWwCWq//mmwPj/8dJlOlGM3P9XZuX30zVxOSO3NnzqTA+biETPJxaCYG3ZrG2vjCRbZ1cFV+7Kd5CYf5981CPk4GJ9fngwKCGMD5zun7XZWqOQq64t5SUig4GjJ6mEzYtN++6K59qCixtblw68n/fmf+3M/3A8Szga9652tVnFxoXGWJOVybzinzf6zp+NBoNb2djdqYeFkh4X0rLzcOtbKo+l8YGR49vZj20xM1RfSy3bI5wZdlerVHEiyIcLl/mX7vFtfLCqXJsVqKUgCOSKsrmyDbPoff75+8vVEY2v7ZvaPa7nDH9/P/v2eg6B9dHhycev84vrFQc65KeJs/83YX+6llqB//vn4tjBVOtkfX7n9VF29PCuW6+uzeUZi++z0tnlZ/WIuu+njOGi3uunyegUUsGOMWTZota8/NkoVDTtRtY2VPEJgI1AXWwZMf//FzdM/lPd/PnVY2Fhs/rJV+/s9FHB7/91xK06tLE/sbSWFWIzUW4eLf56VkaJb77e7EzEbnnu8c1uvNbLaID76agIDcThof9jOPaz3P99k/Xwha10NVv68HFCw3b1stjpZzFqXXSJZP4zNfHm/YIMYkayObLAw/Y+/tP6wMdh8my9cdJa+LL55Vfuv+0h42Lw4+3S++GxR734ZFvvu9MeVe/yoLEYcG6/20nocphdHKqbz4+djK9nl9EbVBmNutzaZny58Ogz5Sq3S3T+c+v5hYgnT3v/QGISir3oT9ULoXfUnV1amcraRhAXqQsQI6O7/2vly4ehd7l76dl8rC2fbtX88QPJIdvN6e+abmeHBq9tClsVBqMw8mE8lGWeN983qdC7qZLszMzVbulWZTmG2JCAOet3G7qfKo9Vk9315vJ+bH/+4Pf79vRAVbGcXB7fJWHK+313cmE0vdw9rT5cLQY4awcZqI2wCpvf+RXOldBEerA23d85CnZPJfzwKkkfU/PXlxEbZNx8HFVCnX6otLlQSgXG/FUuFrNs/3byYWarETrvrUJhfKsu9xs3tdfPqdv7btfbrbeWbWl0+f1P9fhUTHFHWzZLBydvTsXp9vnz85mLq6VohkY0QxlYLCSMi/b2fLuvjhaXlUv9k/+Aq5JoTPzzKSZhsePXbKy3USq2jOJbkuemnycT6WgWBOjfDnLLWVefmuFkqZ73+oE9Oy89Xkni6edofjIXWzHdLN7+9zY25ODt1tDn5wwp3IgI6B7sn5fX8eTJ+c1uema+lgTuWDKiNEMamu/NLd31lqjrmOGhdXLauTivPH6SShrc3zevD09ziysTRm+t8uZKLaf+EJ1/VkOTTzYskZu4P+t1MuZDmFSPd+vP11Ee/HqaTk+3P1eerlz9/niibSrWxNf7XNQE24Nand2fdmT+OfzjMiotLE/lc4N+ELaktGYxNe+uX3DcPxgKRwKB//uZd5fnDPCE0376/HqST84tTuc//OihWEk/MX24nz76qcOdyc68fc9Vw1RwOVV1cqOayfr9fWqoGbj+fFufYeVd7vnr2r8OS+q7MZHv57x8kYJk4aB/stdyofLd2vfMh//D+ZIqwZATGUlsYbMTN5sv0+0dBjgTB2Ys3pe+ejKHQ2vqtUVp7MFsKNH7czVfoVOYb+1PP749hTHZx3MsVc2fvbofdQrU6v1zPZxm5XIDY6yaFq1/e179dPfjv86mxWKiWmjvJfz7OgUXWvLhu9Cutt4W/PM4+bR5W7j+cTjESIIylDsgmSj5/+Sr/ty8S24jI6U874989KZiQXbw/r67P5m21Xr7JT6vRzrf7D5/NJoCt2M1C7+jtVal1uTDZ6M09nh9LcsEGNGg0rj8f175d3fuf/sZCmi/13r8KP2wEZNw9OA6Vavp+s/Rsrtu/3jsu3l+vlXMSMiOW1LXkaEs+/eVN8W8bwQYNmu3zzcOpb58UjBi2OvnxFFv99y8H1cFVO8tqT++X04CwlN1eHB72F2v7BysPr3dvF1amJsv5xAi6715feVD/dnbn1/yz+/nB4GpvN32+kRCIbp10J6vF1m+75XmHucnrnU+5+vR8vZwPMjYoqGvkEQWuX72p/McqBtE/PTg6a03+6UkRsEGyifbx5mU+c9Lrj8+USzPVVNjD9tmn63R+zb/tzn5b3n7TGqvNT9amiknA2enmpzYrfy693hr/03q4Oj45Py8/f5wQFOOglysk8ejHz8V8fvVeNX7eOh6Mzc/V6uMJOCKhrpFtJHofP0w8mrQRxNuPOyfZ/LO1PGAjFPutm2FsnDQJaWh3HLPKw416QMOr604/nawVr37dqv918WJn77o4kdbvz40JkzU+fhzef5y8fT/5xTQ3e+/Oegt/WZUTiBEFdbf+97IyvbY+ldA5PLxOJkv5mekUbEbUBdlGON62xiZyNghic3+vv/a4GjAGWbH1cfc2dIZxkBQY2sMsLD5bTQnZTSst5nOJGy/fTH2/Orw6vsmnw8LsVAqI7OZ4OFencVGcKTC82P0QHz2djE4gRgih++af18tPVsdz4F6rE4qKpVIwGJC6WBiBcQySo5GMW+f9qcmUESPZ7n56fVkaK+atQuIgsm5+ZT4XgodZkli4ufV++uvpEHtZoqg0B0hy1nM+x2AQckEMGyderCcRydFCyo5f3a7fH08AESNBVjD/T10bIWEzIuwo7jhzEiTLJsjRsX3eLpQKeZBklA1cGAshYIgWdI+va7NjwkgWGFnB5k40IIgD5QMG2SBQ76JfrSQCg4AAZsQWqONICDI2JoAxdwwCCWwJ22ArCDAI2wFJYDDg2Iv5lDvidwLLiJFokDBBRDCysCURoxAYkFDABmxrpBNNCBiwHWQwRhiDgrARYIOEzR3JtgSBO8aMCCwsLO5INpZANsgoWhJgZDkSJAsbR0lgSWBENBLqGBAjipEgjAHZYDRiAwLMSIQgE4iRICwQYCNGZARYskEyWAIjI4PBIjAiRysAZiSCAjZiRCKzhNXFgBiJJgjbSNhgJIRNACODbQUx4uggbIJkjAAzEsAgIpItIGAj7hhsFIQlR0uADQgQEXFHIWZIWF0wQsYYydhIGGwkJBvJRhgbBWFDdBA2CjImYMyIhEFEybYEARshjAFbAYGIGIFtIQE24k4gRgL4/wDqigRhJ3QDmAAAAABJRU5ErkJggg=="
+  }
+ ],
+ "ref_image": "2027_neitan_v1.png",
+ "rois": {
+  "date_year": {
+   "u1": 0.045033,
+   "v1": -0.356643,
+   "u2": 0.104636,
+   "v2": -0.153846,
+   "type": "digits",
+   "label": "日期-民國年",
+   "max_new": 8,
+   "range": [
+    100,
+    199
+   ],
+   "glyphs": 3
+  },
+  "date_month": {
+   "u1": 0.137748,
+   "v1": -0.356643,
+   "u2": 0.164238,
+   "v2": -0.153846,
+   "type": "digits",
+   "label": "日期-月",
+   "max_new": 6,
+   "range": [
+    1,
+    12
+   ]
+  },
+  "date_day": {
+   "u1": 0.194702,
+   "v1": -0.356643,
+   "u2": 0.229139,
+   "v2": -0.153846,
+   "type": "digits",
+   "label": "日期-日",
+   "max_new": 6,
+   "range": [
+    1,
+    31
+   ]
+  },
+  "form_no": {
+   "u1": 0.17351,
+   "v1": -0.153846,
+   "u2": 0.286093,
+   "v2": -0.006993,
+   "type": "serial",
+   "label": "原樂捐表編號",
+   "max_new": 48
+  },
+  "chk_18": {
+   "u1": 0.066225,
+   "v1": 0.013986,
+   "u2": 0.096689,
+   "v2": 0.202797,
+   "type": "checkbox",
+   "label": "18.延壽功德主"
+  },
+  "chk_17": {
+   "u1": 0.234437,
+   "v1": 0.013986,
+   "u2": 0.268874,
+   "v2": 0.202797,
+   "type": "checkbox",
+   "label": "17.吉祥功德主"
+  },
+  "chk_16": {
+   "u1": 0.41457,
+   "v1": 0.013986,
+   "u2": 0.449007,
+   "v2": 0.202797,
+   "type": "checkbox",
+   "label": "16.福壽功德主"
+  },
+  "chk_15": {
+   "u1": 0.059603,
+   "v1": 0.251748,
+   "u2": 0.088742,
+   "v2": 0.447552,
+   "type": "checkbox",
+   "label": "15.如意功德主"
+  },
+  "chk_other": {
+   "u1": 0.229139,
+   "v1": 0.251748,
+   "u2": 0.258278,
+   "v2": 0.447552,
+   "type": "checkbox",
+   "label": "其它"
+  },
+  "other_txt": {
+   "u1": 0.299338,
+   "v1": 0.251748,
+   "u2": 0.544371,
+   "v2": 0.447552,
+   "type": "freetext",
+   "label": "其它-內容",
+   "max_new": 24,
+   "optional": true
+  },
+  "name1": {
+   "u1": 0.709934,
+   "v1": 0.013986,
+   "u2": 0.994702,
+   "v2": 0.237762,
+   "type": "person",
+   "label": "功德主姓名1",
+   "max_new": 16,
+   "strip_prefix": "1.",
+   "pii": "name"
+  },
+  "name2": {
+   "u1": 0.709934,
+   "v1": 0.251748,
+   "u2": 0.994702,
+   "v2": 0.482517,
+   "type": "person",
+   "label": "功德主姓名2",
+   "max_new": 16,
+   "strip_prefix": "2.",
+   "pii": "name"
+  },
+  "yankou": {
+   "u1": 0.144371,
+   "v1": 0.51049,
+   "u2": 0.197351,
+   "v2": 0.734266,
+   "type": "digits",
+   "label": "外壇-燄口齋堂數",
+   "max_new": 6,
+   "range": [
+    1,
+    99
+   ],
+   "optional": true
+  },
+  "waitan": {
+   "u1": 0.335099,
+   "v1": 0.51049,
+   "u2": 0.656954,
+   "v2": 0.734266,
+   "type": "person",
+   "label": "外壇-功德主",
+   "max_new": 24,
+   "optional": true,
+   "pii": "name"
+  },
+  "amt_wan": {
+   "u1": 0.275497,
+   "v1": 0.741259,
+   "u2": 0.360265,
+   "v2": 1.006993,
+   "type": "cjk_num",
+   "label": "金額-萬位",
+   "max_new": 10
+  },
+  "amt_qian": {
+   "u1": 0.394702,
+   "v1": 0.755245,
+   "u2": 0.495364,
+   "v2": 0.993007,
+   "type": "cjk_num",
+   "label": "金額-仟位",
+   "max_new": 8
+  },
+  "amt_bai": {
+   "u1": 0.561589,
+   "v1": 0.755245,
+   "u2": 0.643709,
+   "v2": 0.993007,
+   "type": "cjk_num",
+   "label": "金額-佰位",
+   "max_new": 8
+  },
+  "amt_shi": {
+   "u1": 0.696689,
+   "v1": 0.755245,
+   "u2": 0.789404,
+   "v2": 0.993007,
+   "type": "cjk_num",
+   "label": "金額-拾位",
+   "max_new": 8
+  },
+  "amt_yuan": {
+   "u1": 0.849007,
+   "v1": 0.755245,
+   "u2": 0.921854,
+   "v2": 0.993007,
+   "type": "cjk_num",
+   "label": "金額-元位",
+   "max_new": 8
+  },
+  "donor_name": {
+   "u1": 0.161589,
+   "v1": 1.020979,
+   "u2": 0.507285,
+   "v2": 1.258741,
+   "type": "person",
+   "label": "捐款人姓名",
+   "max_new": 16,
+   "pii": "name"
+  },
+  "id_no": {
+   "u1": 0.615894,
+   "v1": 1.020979,
+   "u2": 0.996026,
+   "v2": 1.258741,
+   "type": "roc_id",
+   "label": "身分證字號",
+   "max_new": 20,
+   "pii": "never"
+  }
+ }
+}
