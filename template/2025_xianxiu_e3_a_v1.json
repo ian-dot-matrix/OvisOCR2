@@ -7,7 +7,7 @@
   "year": 2025,
   "session": "第三場"
  },
- "status": "active",
+ "status": "retired",
  "created_at": "2026-12-08T09:54:58",
  "anchor": {
   "aspect": 0.832126,
@@ -871,5 +871,7 @@
    "type": "cjk_num",
    "label": "金額-元位"
   }
- }
+ },
+ "retired_at": "2026-12-08T11:52:56",
+ "superseded_by": "2025_xianxiu_e3_a_v2"
 }

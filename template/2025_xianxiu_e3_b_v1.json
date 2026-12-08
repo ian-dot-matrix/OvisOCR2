@@ -1,0 +1,273 @@
+{
+ "name": "2025 年緬甸大地震罹難隻緬甸暨泰國亡靈等眾",
+ "version": "v1",
+ "note": "緬甸大地震罹難之緬甸暨泰國亡靈",
+ "event": {
+  "type": "水陸先修",
+  "year": 2025,
+  "session": "第三場"
+ },
+ "status": "active",
+ "created_at": "2026-12-08T13:06:55",
+ "anchor": {
+  "aspect": 0.615858,
+  "row_v": [
+   0.0,
+   0.90899,
+   1.0,
+   1.657048
+  ],
+  "min_rows": 3
+ },
+ "identity": [
+  {
+   "u1": 0.048008,
+   "v1": 0.222974,
+   "u2": 0.674838,
+   "v2": 0.309784,
+   "text": "2025 年緬甸大地震罹難之緬甸暨泰國亡靈等眾",
+   "ppu": 600.0,
+   "patch": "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"
+  }
+ ],
+ "ref_image": "2025_xianxiu_e3_b_v1.png",
+ "rois": {
+  "id_no": {
+   "u1": 0.62215,
+   "v1": 1.003383,
+   "u2": 0.997949,
+   "v2": 1.085461,
+   "type": "roc_id",
+   "label": "身分證字號",
+   "pii": "never",
+   "mask_pad": [
+    0.01,
+    0.05,
+    0.003,
+    0.005
+   ],
+   "mask_to_edge": true
+  },
+  "donor_birth": {
+   "u1": 0.399002,
+   "v1": 1.000867,
+   "u2": 0.618276,
+   "v2": 1.085461,
+   "type": "freetext",
+   "label": "捐贈者生日",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  },
+  "donor_phone": {
+   "u1": 0.165006,
+   "v1": 1.08516,
+   "u2": 0.997949,
+   "v2": 1.168701,
+   "type": "freetext",
+   "label": "聯絡電話",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  },
+  "donor_addr": {
+   "u1": 0.167331,
+   "v1": 1.174486,
+   "u2": 0.997949,
+   "v2": 1.253052,
+   "type": "freetext",
+   "label": "通訊地址",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  },
+  "donor_email": {
+   "u1": 0.165006,
+   "v1": 1.253748,
+   "u2": 0.997949,
+   "v2": 1.329634,
+   "type": "freetext",
+   "label": "E-mail",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  },
+  "card_block": {
+   "u1": 0.046459,
+   "v1": 1.338041,
+   "u2": 0.997949,
+   "v2": 1.653718,
+   "type": "freetext",
+   "label": "信用卡捐款授權書",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  },
+  "front_no": {
+   "u1": 0.02323,
+   "v1": -0.131787,
+   "u2": 0.222327,
+   "v2": -0.066859,
+   "type": "freetext",
+   "label": "前端編號"
+  },
+  "fill_year": {
+   "u1": 0.813964,
+   "v1": -0.085039,
+   "u2": 0.862608,
+   "v2": -0.00333,
+   "type": "digits",
+   "label": "填表日期-民國年"
+  },
+  "fill_month": {
+   "u1": 0.878445,
+   "v1": -0.082442,
+   "u2": 0.918038,
+   "v2": -0.00333,
+   "type": "digits",
+   "label": "填表日期-月"
+  },
+  "fill_day": {
+   "u1": 0.935007,
+   "v1": -0.082442,
+   "u2": 0.967813,
+   "v2": -0.00333,
+   "type": "digits",
+   "label": "填表日期-日"
+  },
+  "zz_amt": {
+   "u1": 0.33432,
+   "v1": 0.571587,
+   "u2": 0.476856,
+   "v2": 0.90566,
+   "type": "money",
+   "label": "贊助法會-功德金"
+  },
+  "zz_donor": {
+   "u1": 0.479118,
+   "v1": 0.571587,
+   "u2": 0.997949,
+   "v2": 0.90566,
+   "type": "person",
+   "label": "贊助法會-功德主",
+   "pii": "name"
+  },
+  "tot_shiwan": {
+   "u1": 0.299252,
+   "v1": 0.91232,
+   "u2": 0.36147,
+   "v2": 0.99667,
+   "type": "cjk_num",
+   "label": "緣金總額-拾萬位"
+  },
+  "tot_wan": {
+   "u1": 0.396538,
+   "v1": 0.91232,
+   "u2": 0.468937,
+   "v2": 0.99667,
+   "type": "cjk_num",
+   "label": "緣金總額-萬位"
+  },
+  "tot_qian": {
+   "u1": 0.505137,
+   "v1": 0.91232,
+   "u2": 0.574142,
+   "v2": 0.99667,
+   "type": "cjk_num",
+   "label": "緣金總額-仟位"
+  },
+  "tot_bai": {
+   "u1": 0.612604,
+   "v1": 0.91232,
+   "u2": 0.694053,
+   "v2": 0.99667,
+   "type": "cjk_num",
+   "label": "緣金總額-佰位"
+  },
+  "donor_name": {
+   "u1": 0.168831,
+   "v1": 1.00333,
+   "u2": 0.339976,
+   "v2": 1.085461,
+   "type": "person",
+   "label": "捐贈者姓名",
+   "pii": "name"
+  },
+  "field_37": {
+   "u1": 0.013049,
+   "v1": 1.821243,
+   "u2": 0.027755,
+   "v2": 1.849811,
+   "type": "checkbox",
+   "label": "已傳真(傳真後請來電確認)"
+  },
+  "service_member": {
+   "u1": 0.119385,
+   "v1": 1.938113,
+   "u2": 0.356945,
+   "v2": 2.021221,
+   "type": "person",
+   "label": "服務委員",
+   "pii": "name"
+  },
+  "service_area": {
+   "u1": 0.385226,
+   "v1": 1.94071,
+   "u2": 0.464412,
+   "v2": 2.021221,
+   "type": "freetext",
+   "label": "服務委員-區"
+  },
+  "service_branch": {
+   "u1": 0.532286,
+   "v1": 1.938113,
+   "u2": 0.575273,
+   "v2": 2.026415,
+   "type": "freetext",
+   "label": "服務委員-分會"
+  },
+  "receipt_no": {
+   "u1": 0.803783,
+   "v1": 1.930322,
+   "u2": 1.035687,
+   "v2": 2.031609,
+   "type": "serial",
+   "label": "暫收條編號"
+  },
+  "service_phone": {
+   "u1": 0.112597,
+   "v1": 2.018624,
+   "u2": 0.329795,
+   "v2": 2.09394,
+   "type": "freetext",
+   "label": "服務委員行動電話",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  }
+ }
+}
