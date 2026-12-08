@@ -4,9 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A template-locked OCR system for exactly one paper form: 靈鷲山水陸空大法會的「內壇樂捐表」(a
-specific donation-registration form). It is **not** general-purpose OCR — an image that doesn't
-match a registered template's printed table structure is rejected outright, never guessed at.
+A template-locked OCR system for 靈鷲山's paper donation/registration forms (法會捐款表): the 水陸空大法會
+「內壇樂捐表」 it started with, plus 水陸先修 認捐表, 清明 認捐表 and others, across many 法會 per year
+(20+), each with one or more printed form variants. New forms are added as templates through the web
+app's template editor, with no code change. It is **not** general-purpose OCR: an image that
+doesn't match a registered template's printed table structure (and, where set, its identity
+regions) is rejected outright, never guessed at.
 
 Two layers on top of the same core:
 - `src/` — the original CLI pipeline (calibration, alignment, local OvisOCR2 inference). Depends on
@@ -33,9 +36,11 @@ dependency footprints — see `README.md` for the exact per-version install subs
 python -c "from huggingface_hub import snapshot_download; snapshot_download('ATH-MaaS/OvisOCR2', local_dir='models/OvisOCR2')"
 ```
 
-CLI pipeline (all operate on `template/neitan_v1.json`, hardcoded in `src/run.py`):
+CLI pipeline (legacy, from the single-form era: 內壇樂捐表 only; `src/run.py` defaults to
+`template/neitan_renew_v1.json`, now retired in the app; `neitan_v1.json` survives only as
+`neitan_v1.json.legacy`). For anything else, use the web app:
 ```bash
-PYTHONPATH=src python src/calibrate.py     # blank-form calibration → template/neitan_v1.json
+PYTHONPATH=src python src/calibrate.py     # blank-form calibration → template/neitan_v1.json (old layout)
 PYTHONPATH=src python src/run.py           # recognize 待識別資料/*.png → out/result.json
 PYTHONPATH=src python src/review.py        # → out/review.html manual review page
 PYTHONPATH=src python src/compare.py       # → out/compare/*.png comparison images
@@ -80,11 +85,13 @@ laid-out version of the same form) — useful as a template when adding another 
 
 ### Template-locked alignment, not feature matching
 
-`template/*.json` — one file per form *version* (printed layout changes between years/reprints).
+`template/*.json` — one file per printed form variant, tagged with its 法會 (`event`). One 法會 can
+have several variants (e.g. 2025 先修三 has the regular A form and a separate 緬甸地震 B form), and a
+fix to a published variant is a new version file (`_v2`, `_v3`) that supersedes the old one.
 Each defines an `anchor` (table aspect ratio + normalized row positions) and `rois` (field boxes in
 `u,v` coordinates normalized to the table's own left/right edges and top/bottom-of-amount-row, not
-absolute pixels). Field semantics (`key` names, `type`, `label`) stay stable across template
-versions; only coordinates differ per version.
+absolute pixels). Field semantics (`key` names, `type`, `label`) stay stable across templates:
+the same field uses the same key on every form (see "Key naming" below); only coordinates differ.
 
 `src/align.py` finds the printed table's horizontal/vertical rule lines via morphological line
 detection (not corner/feature detection), deskews small rotation first, snaps the template's
@@ -155,7 +162,7 @@ routing uses the same ZDR/data-collection settings as recognition. Model-flagged
 Engines: cloud (`cloud_model`) or local Ollama (`ollama_base_url`/`ollama_model`); in testing `gemma4:e4b` misread
 labels and placed 0/54 boxes correctly, so the local path is experimental. `tests/fake_openrouter.py` answers the
 `tpl_fields` schema with canned fields. The CLI (`src/run.py`) is single-template only
-(hardcoded `neitan_v1.json`); pass `tpl=` explicitly to `process()` to use a different one from a
+(defaults to `neitan_renew_v1.json`); pass `tpl=` explicitly to `process()` to use a different one from a
 script.
 
 ### Recognition pipeline shape
@@ -164,7 +171,7 @@ Per field: crop → ink-density check (empty short-circuits) → OCR across 3 pr
 (original / contrast-enhanced / binarized) → vote → constraint check (`src/rules.py::ok`, driven by
 the field's `type`/`range`/`glyphs` from the template) → if constraints fail, escalate to
 wider/higher-res preprocessing variants and re-vote, then as a last resort split into individual
-glyphs via connected-component analysis and read one at a time. Name fields that appear twice on the
+glyphs via connected-component analysis and read one at a time. On the 內壇樂捐表, name fields that appear twice on the
 form (內壇 functionary name vs 外壇 name) get an additional cross-region character-level vote
 (`_reconcile_names` in `src/run.py`) — low per-character agreement (<0.65) is left as a flagged tie
 rather than auto-resolved.
