@@ -273,6 +273,35 @@ def rerun_job(jid: str, body: dict = Body(...)):
     STORE.save_job(job); RUNNER.submit(job)
     return job
 
+@app.post('/api/jobs/{jid}/retry')
+def retry_errors(jid: str):
+    """把同一批次裡「錯誤」的頁（例如雲端 429 配額用盡、逾時）放回佇列，在原批次原紀錄上重跑。
+       用的是已存檔的遮蔽版影像（原檔早已刪除）；錯誤發生在存檔之前的頁沒有影像可重跑，只能重新上傳。
+       拒收（對不上模板）的頁不重試：影像沒有留存，而且重跑結果也不會不同。"""
+    job = STORE.get_job(jid)
+    if not job: raise HTTPException(404)
+    if jid in RUNNER.current.values() or RUNNER.queue_position(jid):
+        raise HTTPException(409, '批次執行中或排隊中，請等它結束再重試')
+    _check_engine(job['engine'])
+    staged = STORE.job_dir(jid) / 'staged'; staged.mkdir(parents=True, exist_ok=True)
+    n, missing = 0, []
+    for r in STORE.list_recs(jid):
+        if r.get('status') != 'ERROR': continue
+        img = STORE.rec_dir(jid, r['rec_id']) / 'image.png'
+        if not img.exists(): missing.append(r['file']); continue
+        rid = r['rec_id']
+        shutil.copy(img, STORE.staged_path(jid, rid, 'png'))
+        STORE.save_rec(dict(job_id=jid, rec_id=rid, file=r['file'], staged=f'{rid}.png', status='queued',
+                            created_at=r.get('created_at') or now_iso(), retries=int(r.get('retries') or 0) + 1,
+                            last_error=r.get('reason')))
+        n += 1
+    if not n:
+        if not staged.exists() or not any(staged.iterdir()): shutil.rmtree(staged, ignore_errors=True)
+        raise HTTPException(400, '沒有可重試的錯誤頁' + (f'（{len(missing)} 頁在存檔前就出錯，沒有影像，請重新上傳：{"、".join(missing[:5])}）' if missing else ''))
+    job.update(status='queued', retried_at=now_iso()); job.pop('finished_at', None); job.pop('error', None)
+    STORE.recount(job); STORE.save_job(job); RUNNER.submit(job)
+    return dict(ok=True, retried=n, missing=missing)
+
 @app.get('/api/jobs')
 def list_jobs():
     out = []

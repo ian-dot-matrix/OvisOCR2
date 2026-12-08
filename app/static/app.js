@@ -402,11 +402,19 @@ async function renderJobs() {
       <div><div class="bar"><i class="${j.status === 'error' ? 'red' : ''}" style="width:${pct}%"></i></div><div class="stage">${j.status === 'running' ? '<span class="spin"></span>' : ''}${esc(stLabel)} · ${p.done}/${p.total}</div></div>
       <div class="small">${t.rejected ? `<span class="pill bad">拒收 ${t.rejected}</span> ` : ''}${t.other_event ? `<span class="pill warn" title="這些頁看起來是別場法會的表，請移到該場的批次">其中 ${t.other_event} 張屬別場法會</span> ` : ''}${t.errors ? `<span class="pill bad">錯誤 ${t.errors}</span> ` : ''}${t.needs_review ? `<span class="pill warn">待覆核 ${t.needs_review}</span> ` : ''}${t.confirmed ? `<span class="pill ok">已確認 ${t.confirmed}</span>` : ''}${p.done && !t.needs_review && !t.rejected && j.status === 'done' && !t.confirmed ? '<span class="pill ok">全部通過</span>' : ''}</div>
       <div class="row" style="gap:6px"><button class="btn sm" data-a="toggle">${jobsExpanded === j.id ? '收合' : '明細'}</button><a class="btn sm blue" href="#/review/${j.id}">覆核</a>
-        ${j.status === 'running' || j.status === 'queued' ? '<button class="btn sm danger" data-a="cancel">取消</button>' : `<button class="btn sm" data-a="rerun" title="用同一批（遮蔽後）影像跑另一個引擎，做同批盲測">重跑</button><button class="btn sm danger" data-a="del">刪除</button>`}</div></div>`);
+        ${j.status === 'running' || j.status === 'queued' ? '<button class="btn sm danger" data-a="cancel">取消</button>' : `${t.errors ? `<button class="btn sm" data-a="retry" title="把錯誤的頁（例如配額用盡 429、逾時）在這個批次裡重新辨識">重試錯誤 ${t.errors}</button>` : ''}<button class="btn sm" data-a="rerun" title="用同一批（遮蔽後）影像跑另一個引擎，做同批盲測">重跑</button><button class="btn sm danger" data-a="del">刪除</button>`}</div></div>`);
     el.querySelector('[data-a=toggle]').onclick = () => { jobsExpanded = jobsExpanded === j.id ? null : j.id; loadJobs(); };
     const c = el.querySelector('[data-a=cancel]'); if (c) c.onclick = async () => { await api.post(`/api/jobs/${j.id}/cancel`); toast('已要求取消，將在目前這張完成後停止'); };
     const d = el.querySelector('[data-a=del]'); if (d) d.onclick = async () => { if (!confirm(`刪除批次「${j.name}」及其所有影像與結果？`)) return; await api.del(`/api/jobs/${j.id}`); toast('已刪除'); loadJobs(); refreshStatus(); };
     const r = el.querySelector('[data-a=rerun]'); if (r) r.onclick = () => rerunDialog(j);
+    const rt = el.querySelector('[data-a=retry]'); if (rt) rt.onclick = async () => {
+      rt.disabled = true;
+      try {
+        const res = await api.post(`/api/jobs/${j.id}/retry`);
+        toast(`已重新排入 ${res.retried} 頁` + (res.missing.length ? `；${res.missing.length} 頁在存檔前就出錯、沒有影像，需重新上傳` : ''), 'ok');
+        jobsExpanded = j.id; loadJobs();
+      } catch (e) { toast(e.message, 'err'); rt.disabled = false; }
+    };
     frag.appendChild(el);
     if (jobsExpanded === j.id) frag.appendChild(await jobDetail(j));
   }
@@ -806,6 +814,8 @@ async function viewSettings() {
       <label for="docai_passes">預設讀取次數</label><input type="number" id="docai_passes" min="1" max="2" value="${s.docai_passes}">
       <div class="desc">2 讀＝原圖與對比強化各讀一次，不一致即送覆核；每讀 US$0.0015。</div>
       <label for="docai_language_hints">語言提示</label><input type="text" id="docai_language_hints" value="${esc(s.docai_language_hints)}" placeholder="空白＝不設，例 zh-Hant">
+      <label for="docai_rpm">每分鐘請求上限</label><input type="number" id="docai_rpm" min="0" max="6000" value="${s.docai_rpm}">
+      <div class="desc">所有批次共用。Document AI 線上處理配額以「每處理器類型、每區域、每分鐘」計，超過會回 429；請設在 Google Cloud 主控台「配額」頁顯示的上限以下。每張頁數 × 讀取次數都算一次。0＝不限。</div>
       <label for="google_timeout_s">逾時（秒）</label><input type="number" id="google_timeout_s" min="10" max="300" value="${s.google_timeout_s}">
       <div class="desc">處理器版本與配額專案固定於程式設定（<code>app/config.py</code>），不在此修改：版本變動會讓評測結果無法比較。</div>
     </div></div>` : ''}
@@ -830,7 +840,7 @@ async function viewSettings() {
   $$('.toggle[data-s]').forEach(t => t.onclick = () => t.classList.toggle('on'));
   $('#save-settings').onclick = async () => {
     const patch = {};
-    for (const id of ['cloud_model', 'cloud_reasoning_effort', 'cloud_service_tier', 'cloud_passes', 'cloud_concurrency', 'cloud_timeout_s', 'privacy_level', 'usd_twd', 'annual_volume', 'retention_days', 'docai_passes', 'docai_language_hints', 'google_timeout_s']) { const el = $('#' + id); if (el) patch[id] = el.value; }
+    for (const id of ['cloud_model', 'cloud_reasoning_effort', 'cloud_service_tier', 'cloud_passes', 'cloud_concurrency', 'cloud_timeout_s', 'privacy_level', 'usd_twd', 'annual_volume', 'retention_days', 'docai_passes', 'docai_language_hints', 'docai_rpm', 'google_timeout_s']) { const el = $('#' + id); if (el) patch[id] = el.value; }
     patch.cloud_zdr = $('.toggle[data-s=cloud_zdr]').classList.contains('on');
     patch.cloud_data_collection = $('.toggle[data-s=cloud_data_collection]').classList.contains('on') ? 'deny' : 'allow';
     try { await api.put('/api/settings', patch); toast('已儲存', 'ok'); await refreshStatus(); } catch (e) { toast(e.message, 'err'); }

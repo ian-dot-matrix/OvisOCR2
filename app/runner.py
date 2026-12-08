@@ -158,6 +158,7 @@ class Runner:
         # 1) 身分證字號：任何引擎都先遮蔽，存檔的就是遮蔽版；原檔隨後刪除
         never = tpl.never_keys
         stored, boxes = imaging.mask_regions(img, mapper, tpl, never)
+        stored = imaging.keep_rules(stored, img)      # 保留表格線，存檔影像才能再對位（重試錯誤／重跑）
         cv2.imwrite(str(rdir / 'image.png'), stored)
         rec['image'] = 'image.png'
         rec['privacy'] = dict(level=privacy, never_read=never, masked_boxes=boxes, sent_to_cloud=False)

@@ -120,6 +120,25 @@ def mask_regions(img, mapper, tpl, keys):
     return out, boxes
 
 
+def rule_mask(img):
+    """印刷表格線的像素遮罩（與 align.detect_lines 同樣的形態學運算，再略為加粗）。"""
+    h, w = img.shape[:2]
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    bw = cv2.adaptiveThreshold(g, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 25, 15)
+    hz = cv2.morphologyEx(bw, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (max(30, w // 25), 1)))
+    vt = cv2.morphologyEx(bw, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(15, h // 18))))
+    return cv2.dilate(cv2.bitwise_or(hz, vt), np.ones((3, 3), np.uint8)) > 0
+
+
+def keep_rules(masked, img):
+    """遮蔽後把遮蔽範圍內的印刷表格線還原（手寫筆跡不是長直線，不會留下）。
+       大片遮蔽（例：身分證列 mask_to_edge）會把表格右框線整段抹掉，存檔影像就無法再對位 ——
+       「重試錯誤」「重跑」與模板樣本都要從存檔影像重新對位。"""
+    out = masked.copy(); keep = rule_mask(img)
+    out[keep] = img[keep]
+    return out
+
+
 def payload_crop(img, mapper, tpl, keys, margin=0.045):
     """外送影像 = 所有要辨識欄位 ROI 的聯集（加一點邊）。模板沒定義的區域一律不外送。"""
     h, w = img.shape[:2]

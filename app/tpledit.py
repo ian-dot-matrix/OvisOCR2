@@ -47,24 +47,13 @@ class _T:
     """把模板 dict 包成 imaging.mask_regions 要的形狀。"""
     def __init__(self, data): self.data, self.rois = data, data['rois']
 
-def _rule_mask(img):
-    """印刷表格線的像素遮罩（與 align.detect_lines 同樣的形態學運算，再略為加粗）。"""
-    h, w = img.shape[:2]
-    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    bw = cv2.adaptiveThreshold(g, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 25, 15)
-    hz = cv2.morphologyEx(bw, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (max(30, w // 25), 1)))
-    vt = cv2.morphologyEx(bw, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(15, h // 18))))
-    return cv2.dilate(cv2.bitwise_or(hz, vt), np.ones((3, 3), np.uint8)) > 0
-
 def scrub(img, mapper, tpl_data):
     """遮蔽所有 pii 欄位（身分證＝never；姓名／電話／地址等＝name），但保留遮蔽範圍內的印刷表格線
        —— 樣本存在的目的就是之後拿來測對位，大片遮蔽會把表格右框線整段抹掉（實測先修 B 版因此對不上）。
        手寫筆跡不是長直線，不會被當成表格線留下。"""
     keys = [k for k, r in tpl_data['rois'].items() if r.get('pii') in ('never', 'name')]
     masked, _ = imaging.mask_regions(img, mapper, _T(tpl_data), keys)
-    keep = _rule_mask(img)
-    masked[keep] = img[keep]
-    return masked
+    return imaging.keep_rules(masked, img)
 
 def _frame_mapper(fr):
     tw = fr['x1'] - fr['x0']
