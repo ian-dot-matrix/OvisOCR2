@@ -167,6 +167,8 @@ async function toggleTplSamples(tid) {
   const render = async () => {
     const { samples } = await api.get(`/api/templates/${tid}/samples`);
     const url = n => `/api/templates/${tid}/samples/${n}`;
+    const btn = $(`tr[data-t="${CSS.escape(tid)}"] [data-act=samples]`); if (btn) btn.textContent = '樣本 ' + samples.length;
+    const st = state.templates.find(t => t.id === tid); if (st) st.samples = samples.length;
     cell.innerHTML = `<div class="te-thumbs">${samples.map(n => `<div class="te-thumb"><img src="${url(n)}" loading="lazy" data-n="${esc(n)}"><button class="x" data-rm="${esc(n)}" title="刪除樣本">×</button></div>`).join('') || '<span class="muted small">尚無樣本</span>'}</div>
       <div class="row center" style="margin-top:8px;gap:8px"><input type="file" multiple accept=".png,.jpg,.jpeg,.tif,.tiff,.pdf,.heic,.webp" class="te-up"><button class="btn sm blue te-upb">加入樣本</button><span class="tiny te-upmsg">每頁會先用此模板對位，對得上才遮蔽後存檔。</span></div>`;
     $$('img', cell).forEach(i => i.onclick = () => lightbox(i.src, `${tid} / ${i.dataset.n}`));
@@ -179,8 +181,6 @@ async function toggleTplSamples(tid) {
         const r = await api.form(`/api/templates/${tid}/samples`, fd); const ok = r.results.filter(x => x.ok).length;
         toast(`加入 ${ok}／${r.results.length} 頁`, ok ? 'ok' : 'err'); await render();
         const bad = r.results.filter(x => !x.ok); if (bad.length) $('.te-upmsg', cell).innerHTML = bad.map(x => `<div>✗ ${esc(x.page)}：${esc(x.error)}</div>`).join('');
-        state.templates = await api.get('/api/templates');
-        const btn = $(`tr[data-t="${CSS.escape(tid)}"] [data-act=samples]`); if (btn) btn.textContent = '樣本 ' + (state.templates.find(t => t.id === tid)?.samples ?? '');
       } catch (e) { toast(e.message, 'err'); $('.te-upmsg', cell).textContent = ''; }
     };
   };
