@@ -1,0 +1,1005 @@
+{
+ "name": "靈鷲山-大悲懺暨瑜伽燄口法會認捐表(2026水陸第三場先修法會)",
+ "version": "b_v1",
+ "note": "B 版：綠色橫幅表頭、平安功德主列為「個人超度／個人消災」。 座標系: u=(x-表左)/表寬, v=(y-表上緣)/(緣金總額列下緣-表上緣)",
+ "event": {
+  "year": 2026,
+  "type": "水陸先修",
+  "session": "3"
+ },
+ "status": "active",
+ "supersedes": "xianxiu_b_v1",
+ "created_at": "2026-12-04T13:56:52",
+ "anchor": {
+  "aspect": 0.69943,
+  "row_v": [
+   0.0,
+   0.05458,
+   0.112296,
+   0.166876,
+   0.223338,
+   0.277917,
+   0.334379,
+   0.405897,
+   0.567127,
+   0.577164,
+   0.636136,
+   0.700753,
+   0.76537,
+   0.828105,
+   0.939774,
+   1.0,
+   1.065245,
+   1.132371,
+   1.198871,
+   1.268507,
+   1.327478,
+   1.387077,
+   1.446675,
+   1.538269
+  ],
+  "above_lines": [
+   1,
+   9
+  ],
+  "min_rows": 18,
+  "snap_tol": 0.025,
+  "outer_alts": true
+ },
+ "identity": [
+  {
+   "u1": 0.242563,
+   "v1": -0.201261,
+   "u2": 0.802764,
+   "v2": -0.103513,
+   "text": "大悲懺暨瑜伽燄口法會認捐表",
+   "ppu": 600.0,
+   "patch": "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"
+  }
+ ],
+ "ref_image": "2026_xianxiu_e3_b_v1.png",
+ "rois": {
+  "serial_no": {
+   "u1": 0.658183,
+   "v1": -0.291719,
+   "u2": 1.000439,
+   "v2": -0.09724,
+   "type": "serial",
+   "label": "認捐表編號",
+   "max_new": 16,
+   "serial_len": 4
+  },
+  "front_no": {
+   "u1": 0.01097,
+   "v1": -0.173777,
+   "u2": 0.206231,
+   "v2": -0.127353,
+   "type": "freetext",
+   "label": "前端編號",
+   "max_new": 24,
+   "optional": true
+  },
+  "fill_month": {
+   "u1": 0.865292,
+   "v1": -0.072146,
+   "u2": 0.909171,
+   "v2": -0.003137,
+   "type": "digits",
+   "label": "填表日期-月",
+   "max_new": 6,
+   "range": [
+    1,
+    12
+   ]
+  },
+  "fill_day": {
+   "u1": 0.93111,
+   "v1": -0.072146,
+   "u2": 0.978499,
+   "v2": -0.003137,
+   "type": "digits",
+   "label": "填表日期-日",
+   "max_new": 6,
+   "range": [
+    1,
+    31
+   ]
+  },
+  "pw_dabei": {
+   "u1": 0.064941,
+   "v1": 0.067127,
+   "u2": 0.086441,
+   "v2": 0.099749,
+   "type": "checkbox",
+   "label": "牌位-大悲功德主50"
+  },
+  "pw_dabei_xz": {
+   "u1": 0.252304,
+   "v1": 0.067127,
+   "u2": 0.273366,
+   "v2": 0.099749,
+   "type": "checkbox",
+   "label": "牌位-大悲功德主50-消災"
+  },
+  "pw_dabei_cd": {
+   "u1": 0.328214,
+   "v1": 0.067127,
+   "u2": 0.349715,
+   "v2": 0.099749,
+   "type": "checkbox",
+   "label": "牌位-大悲功德主50-超度"
+  },
+  "pw_dabei_amt": {
+   "u1": 0.530935,
+   "v1": 0.057089,
+   "u2": 0.656428,
+   "v2": 0.109787,
+   "type": "money",
+   "label": "牌位-大悲功德主50-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "pw_daci": {
+   "u1": 0.064941,
+   "v1": 0.122961,
+   "u2": 0.086441,
+   "v2": 0.155583,
+   "type": "checkbox",
+   "label": "牌位-大慈功德主30"
+  },
+  "pw_daci_xz": {
+   "u1": 0.252304,
+   "v1": 0.122961,
+   "u2": 0.273366,
+   "v2": 0.155583,
+   "type": "checkbox",
+   "label": "牌位-大慈功德主30-消災"
+  },
+  "pw_daci_cd": {
+   "u1": 0.328214,
+   "v1": 0.122961,
+   "u2": 0.349715,
+   "v2": 0.155583,
+   "type": "checkbox",
+   "label": "牌位-大慈功德主30-超度"
+  },
+  "pw_daci_amt": {
+   "u1": 0.530935,
+   "v1": 0.114806,
+   "u2": 0.656428,
+   "v2": 0.164366,
+   "type": "money",
+   "label": "牌位-大慈功德主30-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "pw_puti": {
+   "u1": 0.064941,
+   "v1": 0.178795,
+   "u2": 0.086441,
+   "v2": 0.211418,
+   "type": "checkbox",
+   "label": "牌位-菩提功德主10"
+  },
+  "pw_puti_xz": {
+   "u1": 0.252304,
+   "v1": 0.178795,
+   "u2": 0.273366,
+   "v2": 0.211418,
+   "type": "checkbox",
+   "label": "牌位-菩提功德主10-消災"
+  },
+  "pw_puti_cd": {
+   "u1": 0.328214,
+   "v1": 0.178795,
+   "u2": 0.349715,
+   "v2": 0.211418,
+   "type": "checkbox",
+   "label": "牌位-菩提功德主10-超度"
+  },
+  "pw_puti_amt": {
+   "u1": 0.530935,
+   "v1": 0.169385,
+   "u2": 0.656428,
+   "v2": 0.220828,
+   "type": "money",
+   "label": "牌位-菩提功德主10-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "pw_yuanman": {
+   "u1": 0.064941,
+   "v1": 0.234003,
+   "u2": 0.086441,
+   "v2": 0.266625,
+   "type": "checkbox",
+   "label": "牌位-圓滿功德主05"
+  },
+  "pw_yuanman_xz": {
+   "u1": 0.252304,
+   "v1": 0.234003,
+   "u2": 0.273366,
+   "v2": 0.266625,
+   "type": "checkbox",
+   "label": "牌位-圓滿功德主05-消災"
+  },
+  "pw_yuanman_cd": {
+   "u1": 0.328214,
+   "v1": 0.234003,
+   "u2": 0.349715,
+   "v2": 0.266625,
+   "type": "checkbox",
+   "label": "牌位-圓滿功德主05-超度"
+  },
+  "pw_yuanman_amt": {
+   "u1": 0.530935,
+   "v1": 0.225847,
+   "u2": 0.656428,
+   "v2": 0.275408,
+   "type": "money",
+   "label": "牌位-圓滿功德主05-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "pw_pingan": {
+   "u1": 0.064941,
+   "v1": 0.289837,
+   "u2": 0.086441,
+   "v2": 0.322459,
+   "type": "checkbox",
+   "label": "牌位-平安功德主01"
+  },
+  "pw_pingan_amt": {
+   "u1": 0.530935,
+   "v1": 0.280427,
+   "u2": 0.656428,
+   "v2": 0.33187,
+   "type": "money",
+   "label": "牌位-平安功德主01-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "pw_pingan_cd": {
+   "u1": 0.238701,
+   "v1": 0.289837,
+   "u2": 0.259763,
+   "v2": 0.322459,
+   "type": "checkbox",
+   "label": "牌位-平安功德主01-個人超度"
+  },
+  "pw_pingan_xz": {
+   "u1": 0.346643,
+   "v1": 0.289837,
+   "u2": 0.367705,
+   "v2": 0.322459,
+   "type": "checkbox",
+   "label": "牌位-平安功德主01-個人消災"
+  },
+  "xz_name_1": {
+   "u1": 0.660816,
+   "v1": 0.056462,
+   "u2": 0.810004,
+   "v2": 0.110414,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災闔家姓名1",
+   "strip_prefix": "1."
+  },
+  "xz_name_6": {
+   "u1": 0.813076,
+   "v1": 0.056462,
+   "u2": 0.997806,
+   "v2": 0.110414,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災闔家姓名6",
+   "strip_prefix": "6."
+  },
+  "xz_name_2": {
+   "u1": 0.660816,
+   "v1": 0.114178,
+   "u2": 0.810004,
+   "v2": 0.164994,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災闔家姓名2",
+   "strip_prefix": "2."
+  },
+  "xz_name_7": {
+   "u1": 0.813076,
+   "v1": 0.114178,
+   "u2": 0.997806,
+   "v2": 0.164994,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災闔家姓名7",
+   "strip_prefix": "7."
+  },
+  "xz_name_3": {
+   "u1": 0.660816,
+   "v1": 0.168758,
+   "u2": 0.810004,
+   "v2": 0.221455,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災闔家姓名3",
+   "strip_prefix": "3."
+  },
+  "xz_name_8": {
+   "u1": 0.813076,
+   "v1": 0.168758,
+   "u2": 0.997806,
+   "v2": 0.221455,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災闔家姓名8",
+   "strip_prefix": "8."
+  },
+  "xz_name_4": {
+   "u1": 0.660816,
+   "v1": 0.22522,
+   "u2": 0.810004,
+   "v2": 0.276035,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災闔家姓名4",
+   "strip_prefix": "4."
+  },
+  "xz_name_9": {
+   "u1": 0.813076,
+   "v1": 0.22522,
+   "u2": 0.997806,
+   "v2": 0.276035,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災闔家姓名9",
+   "strip_prefix": "9."
+  },
+  "xz_name_5": {
+   "u1": 0.660816,
+   "v1": 0.279799,
+   "u2": 0.810004,
+   "v2": 0.332497,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災闔家姓名5",
+   "strip_prefix": "5."
+  },
+  "xz_name_10": {
+   "u1": 0.813076,
+   "v1": 0.279799,
+   "u2": 0.997806,
+   "v2": 0.332497,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "消災闔家姓名10",
+   "strip_prefix": "10."
+  },
+  "yang_1": {
+   "u1": 0.603774,
+   "v1": 0.33877,
+   "u2": 0.792014,
+   "v2": 0.403388,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "陽上人1",
+   "strip_prefix": "1."
+  },
+  "yang_2": {
+   "u1": 0.816147,
+   "v1": 0.33877,
+   "u2": 0.998684,
+   "v2": 0.403388,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "陽上人2",
+   "strip_prefix": "2."
+  },
+  "cd_leijie": {
+   "u1": 0.065818,
+   "v1": 0.432873,
+   "u2": 0.086003,
+   "v2": 0.463614,
+   "type": "checkbox",
+   "label": "超度-累劫冤親債主"
+  },
+  "cd_bingzhang": {
+   "u1": 0.305397,
+   "v1": 0.432873,
+   "u2": 0.329092,
+   "v2": 0.463614,
+   "type": "checkbox",
+   "label": "超度-病障之冤親債主"
+  },
+  "cd_yewu": {
+   "u1": 0.599386,
+   "v1": 0.432873,
+   "u2": 0.623958,
+   "v2": 0.463614,
+   "type": "checkbox",
+   "label": "超度-業務往來之冤親債主"
+  },
+  "cd_zuxian": {
+   "u1": 0.065818,
+   "v1": 0.486198,
+   "u2": 0.086003,
+   "v2": 0.516939,
+   "type": "checkbox",
+   "label": "超度-氏歷代祖先"
+  },
+  "cd_zuxian_name": {
+   "u1": 0.087758,
+   "v1": 0.468632,
+   "u2": 0.168934,
+   "v2": 0.520703,
+   "type": "freetext",
+   "label": "超度-歷代祖先姓氏",
+   "max_new": 8,
+   "optional": true,
+   "pii": "name"
+  },
+  "cd_wangsheng": {
+   "u1": 0.305397,
+   "v1": 0.486198,
+   "u2": 0.329092,
+   "v2": 0.516939,
+   "type": "checkbox",
+   "label": "超度-往生者"
+  },
+  "cd_wangsheng_txt": {
+   "u1": 0.416849,
+   "v1": 0.468632,
+   "u2": 0.592365,
+   "v2": 0.520703,
+   "type": "person",
+   "max_new": 24,
+   "optional": true,
+   "pii": "name",
+   "label": "超度-往生者姓名"
+  },
+  "cd_other": {
+   "u1": 0.599386,
+   "v1": 0.486198,
+   "u2": 0.623958,
+   "v2": 0.516939,
+   "type": "checkbox",
+   "label": "超度-其他"
+  },
+  "cd_other_txt": {
+   "u1": 0.704256,
+   "v1": 0.468632,
+   "u2": 0.998245,
+   "v2": 0.520703,
+   "type": "freetext",
+   "label": "超度-其他內容",
+   "max_new": 32,
+   "optional": true
+  },
+  "cd_dijizhu": {
+   "u1": 0.065818,
+   "v1": 0.535132,
+   "u2": 0.086003,
+   "v2": 0.570263,
+   "type": "checkbox",
+   "label": "超度-地基主"
+  },
+  "cd_dijizhu_addr": {
+   "u1": 0.274243,
+   "v1": 0.523839,
+   "u2": 0.998245,
+   "v2": 0.574028,
+   "type": "freetext",
+   "label": "超度-地基主地址",
+   "max_new": 64,
+   "optional": true,
+   "pii": "name"
+  },
+  "ds_chk": {
+   "u1": 0.01097,
+   "v1": 0.66813,
+   "u2": 0.031593,
+   "v2": 0.700753,
+   "type": "checkbox",
+   "label": "大士燄口"
+  },
+  "ds_count": {
+   "u1": 0.030715,
+   "v1": 0.652447,
+   "u2": 0.092146,
+   "v2": 0.705772,
+   "type": "digits",
+   "label": "大士燄口-數量",
+   "max_new": 6,
+   "range": [
+    1,
+    99
+   ],
+   "optional": true
+  },
+  "ds_amt": {
+   "u1": 0.207108,
+   "v1": 0.639272,
+   "u2": 0.320316,
+   "v2": 0.728356,
+   "type": "money",
+   "label": "大士燄口-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "ds_donor": {
+   "u1": 0.324704,
+   "v1": 0.639272,
+   "u2": 0.525669,
+   "v2": 0.728356,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "大士燄口-功德主"
+  },
+  "yk_chk": {
+   "u1": 0.01097,
+   "v1": 0.762233,
+   "u2": 0.031593,
+   "v2": 0.794856,
+   "type": "checkbox",
+   "label": "燄口"
+  },
+  "yk_tang": {
+   "u1": 0.078104,
+   "v1": 0.74655,
+   "u2": 0.125055,
+   "v2": 0.806148,
+   "type": "digits",
+   "label": "燄口-堂數",
+   "max_new": 6,
+   "range": [
+    1,
+    99
+   ],
+   "optional": true
+  },
+  "yk_amt": {
+   "u1": 0.207108,
+   "v1": 0.733375,
+   "u2": 0.320316,
+   "v2": 0.825596,
+   "type": "money",
+   "label": "燄口-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "yk_donor": {
+   "u1": 0.324704,
+   "v1": 0.733375,
+   "u2": 0.525669,
+   "v2": 0.825596,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "燄口-功德主"
+  },
+  "yksx_chk": {
+   "u1": 0.01097,
+   "v1": 0.864492,
+   "u2": 0.031593,
+   "v2": 0.897114,
+   "type": "checkbox",
+   "label": "燄口隨喜"
+  },
+  "yksx_amt": {
+   "u1": 0.207108,
+   "v1": 0.830615,
+   "u2": 0.320316,
+   "v2": 0.937265,
+   "type": "money",
+   "label": "燄口隨喜-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "yksx_donor": {
+   "u1": 0.324704,
+   "v1": 0.830615,
+   "u2": 0.525669,
+   "v2": 0.937265,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "燄口隨喜-功德主"
+  },
+  "gy_chk": {
+   "u1": 0.542343,
+   "v1": 0.656838,
+   "u2": 0.562527,
+   "v2": 0.688206,
+   "type": "checkbox",
+   "label": "供養三寶"
+  },
+  "gy_amt": {
+   "u1": 0.660816,
+   "v1": 0.638645,
+   "u2": 0.763493,
+   "v2": 0.698871,
+   "type": "money",
+   "label": "供養三寶-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "gy_donor": {
+   "u1": 0.767003,
+   "v1": 0.638645,
+   "u2": 0.998245,
+   "v2": 0.698871,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "供養三寶-功德主"
+  },
+  "dz_chk": {
+   "u1": 0.542343,
+   "v1": 0.715809,
+   "u2": 0.562527,
+   "v2": 0.747177,
+   "type": "checkbox",
+   "label": "打齋"
+  },
+  "dz_amt": {
+   "u1": 0.660816,
+   "v1": 0.703262,
+   "u2": 0.763493,
+   "v2": 0.763488,
+   "type": "money",
+   "label": "打齋-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "dz_donor": {
+   "u1": 0.767003,
+   "v1": 0.703262,
+   "u2": 0.998245,
+   "v2": 0.763488,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "打齋-功德主"
+  },
+  "hg_chk": {
+   "u1": 0.542343,
+   "v1": 0.781054,
+   "u2": 0.562527,
+   "v2": 0.812422,
+   "type": "checkbox",
+   "label": "供花果"
+  },
+  "hg_amt": {
+   "u1": 0.660816,
+   "v1": 0.76788,
+   "u2": 0.763493,
+   "v2": 0.826223,
+   "type": "money",
+   "label": "供花果-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "hg_donor": {
+   "u1": 0.767003,
+   "v1": 0.76788,
+   "u2": 0.998245,
+   "v2": 0.826223,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "供花果-功德主"
+  },
+  "dbd_chk": {
+   "u1": 0.542343,
+   "v1": 0.85069,
+   "u2": 0.562527,
+   "v2": 0.882058,
+   "type": "checkbox",
+   "label": "大悲燈"
+  },
+  "dbd_amt": {
+   "u1": 0.660816,
+   "v1": 0.830615,
+   "u2": 0.763493,
+   "v2": 0.937265,
+   "type": "money",
+   "label": "大悲燈-功德金",
+   "max_new": 12,
+   "optional": true,
+   "range": [
+    1,
+    9999999
+   ]
+  },
+  "dbd_xz": {
+   "u1": 0.809566,
+   "v1": 0.830615,
+   "u2": 0.998245,
+   "v2": 0.880803,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "大悲燈-消災"
+  },
+  "dbd_wz": {
+   "u1": 0.809566,
+   "v1": 0.884567,
+   "u2": 0.998245,
+   "v2": 0.937265,
+   "type": "person",
+   "max_new": 48,
+   "optional": true,
+   "pii": "name",
+   "label": "大悲燈-亡者"
+  },
+  "tot_shiwan": {
+   "u1": 0.307152,
+   "v1": 0.942911,
+   "u2": 0.366389,
+   "v2": 0.998118,
+   "type": "cjk_num",
+   "label": "緣金總額-拾萬位",
+   "max_new": 10
+  },
+  "tot_wan": {
+   "u1": 0.397104,
+   "v1": 0.942911,
+   "u2": 0.480474,
+   "v2": 0.998118,
+   "type": "cjk_num",
+   "label": "緣金總額-萬位",
+   "max_new": 8
+  },
+  "tot_qian": {
+   "u1": 0.511189,
+   "v1": 0.942911,
+   "u2": 0.598947,
+   "v2": 0.998118,
+   "type": "cjk_num",
+   "label": "緣金總額-仟位",
+   "max_new": 8
+  },
+  "tot_bai": {
+   "u1": 0.626152,
+   "v1": 0.942911,
+   "u2": 0.715226,
+   "v2": 0.998118,
+   "type": "cjk_num",
+   "label": "緣金總額-佰位",
+   "max_new": 8
+  },
+  "tot_shi": {
+   "u1": 0.742431,
+   "v1": 0.942911,
+   "u2": 0.829311,
+   "v2": 0.998118,
+   "type": "cjk_num",
+   "label": "緣金總額-拾位",
+   "max_new": 8
+  },
+  "tot_yuan": {
+   "u1": 0.858271,
+   "v1": 0.942911,
+   "u2": 0.932865,
+   "v2": 0.998118,
+   "type": "cjk_num",
+   "label": "緣金總額-元位",
+   "max_new": 8
+  },
+  "donor_name": {
+   "u1": 0.168056,
+   "v1": 1.002509,
+   "u2": 0.33699,
+   "v2": 1.063363,
+   "type": "person",
+   "label": "捐贈者姓名",
+   "max_new": 16,
+   "pii": "name"
+  },
+  "donor_birth": {
+   "u1": 0.403686,
+   "v1": 1.002509,
+   "u2": 0.592365,
+   "v2": 1.063363,
+   "type": "freetext",
+   "label": "捐贈者生日",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  },
+  "id_no": {
+   "u1": 0.71391,
+   "v1": 1.002509,
+   "u2": 0.998245,
+   "v2": 1.063363,
+   "type": "roc_id",
+   "label": "身分證字號",
+   "max_new": 20,
+   "pii": "never",
+   "mask_pad": [
+    0.01,
+    0.05,
+    0.003,
+    0.005
+   ],
+   "mask_to_edge": true
+  },
+  "donor_phone": {
+   "u1": 0.168056,
+   "v1": 1.067127,
+   "u2": 0.998245,
+   "v2": 1.130489,
+   "type": "freetext",
+   "label": "聯絡電話",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  },
+  "donor_addr": {
+   "u1": 0.168056,
+   "v1": 1.134253,
+   "u2": 0.998245,
+   "v2": 1.196989,
+   "type": "freetext",
+   "label": "通訊地址",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  },
+  "donor_email": {
+   "u1": 0.168056,
+   "v1": 1.200753,
+   "u2": 0.998245,
+   "v2": 1.266625,
+   "type": "freetext",
+   "label": "E-mail",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  },
+  "card_block": {
+   "u1": 0,
+   "v1": 1.270389,
+   "u2": 1,
+   "v2": 1.538269,
+   "type": "freetext",
+   "label": "信用卡捐款授權書",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  },
+  "service_member": {
+   "u1": 0.114085,
+   "v1": 1.700125,
+   "u2": 0.289601,
+   "v2": 1.772271,
+   "type": "person",
+   "max_new": 16,
+   "optional": true,
+   "pii": "name",
+   "label": "服務委員"
+  },
+  "service_phone": {
+   "u1": 0.105309,
+   "v1": 1.791092,
+   "u2": 0.289601,
+   "v2": 1.85069,
+   "type": "freetext",
+   "label": "服務委員行動電話",
+   "pii": "never",
+   "mask_pad": [
+    0.003,
+    0.003,
+    0.003,
+    0.003
+   ]
+  },
+  "receipt_no": {
+   "u1": 0.838087,
+   "v1": 1.703262,
+   "u2": 1.013602,
+   "v2": 1.772271,
+   "type": "serial",
+   "label": "暫收條編號",
+   "max_new": 24,
+   "serial_len": 8,
+   "optional": true
+  }
+ }
+}

@@ -982,5 +982,8 @@
    "serial_len": 8,
    "optional": true
   }
- }
+ },
+ "status": "retired",
+ "retired_at": "2026-12-04T13:47:09",
+ "superseded_by": "2026_xianxiu_e3_a_v1"
 }
